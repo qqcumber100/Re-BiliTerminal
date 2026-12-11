@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">测32-哔哩终端</string>
+    <string name="app_name">测1哔哩终端</string>
     <string name="setting_open_avatar_desc">用户头像</string>
     <string name="search_sort_button">排序</string>
     <string name="search_bgm_switch_on">番剧库补漏 · 开</string>
@@ -210,7 +210,7 @@
     <string name="hint_write_reply">写一条友善的评论……</string>
     <string name="hint_search">搜点什么喵~</string>
     <string name="hint_search_space_video">搜索 TA 的稿件~</string>
-    <string name="hint_private_message">爱国诚信友善……</string>
+    <string name="hint_private_message">点击输入文本</string>
     <!-- 私信输入框未输入时的跑马灯长文案（2026-11-14 反馈）：TextView 的 marquee 不作用于
          hint，由覆盖层 MarqueeTextView 展示；文案须足够长才能溢出滚动 -->
     <string name="hint_private_message_marquee">富强、民主、文明、和谐、自由、平等、公正、法治、爱国、敬业、诚信、友善。</string>

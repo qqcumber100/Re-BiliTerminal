@@ -7,12 +7,9 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.Animation;
-import android.view.animation.TranslateAnimation;
 import android.widget.EditText;
-import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -27,11 +24,11 @@ import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgAdapter;
 import com.RobinNotBad.BiliClient.api.ImageApi;
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi;
 import com.RobinNotBad.BiliClient.model.PrivateMessage;
+import com.RobinNotBad.BiliClient.ui.widget.BowSendButton;
 import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView;
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager;
 import com.RobinNotBad.BiliClient.util.AdaptiveDialog;
 import com.RobinNotBad.BiliClient.util.CenterThreadPool;
-import com.RobinNotBad.BiliClient.util.ClickGuard;
 import com.RobinNotBad.BiliClient.util.SendGuard;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
 import com.RobinNotBad.BiliClient.util.PickImageUtil;
@@ -39,7 +36,6 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.RobinNotBad.BiliClient.util.StringUtil;
 
 import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -58,7 +54,11 @@ public class PrivateMsgActivity extends BaseActivity {
     EditText contentEt;
     //hint 跑马灯覆盖层（2026-11-14 反馈）：未输入且未聚焦时展示长文案滚动
     MarqueeTextView hintMarquee;
-    ImageButton sendBtn;
+    /** 发送键：qookie 主题下是弓形 BowSendButton，经典主题下是普通 ImageButton */
+    View sendBtn;
+    BowSendButton bowBtn;
+    /** 仅 qookie 主题（NEW_UI_DESIGN）启用图纸弓形状态机；经典主题保持 1.4.9 原行为 */
+    boolean qookieStyle = true;
 
     /** 给可能存在的功能按钮绑定点击（新版/旧版布局二选一，另一套容器为 GONE） */
     private void bindAuxClick(int id, View.OnClickListener listener) {
@@ -70,7 +70,12 @@ public class PrivateMsgActivity extends BaseActivity {
     PrivateMsgAdapter adapter;
     long uid;
     boolean isLoadingMore = false;
-    Timer refreshTimer, animTimer;
+    Timer refreshTimer;
+    /** 滚动停稳后延迟恢复输入区/发送键的定时器 */
+    Timer animTimer;
+    //经典主题输入区动画可见态；qookie 主题弓形发送键动画可见态
+    boolean inputAnimVisible = true;
+    boolean sendBtnAnimVisible = true;
     //refreshTimer 在后台线程创建，onDestroy 可能早于它：靠该标志闭合"销毁后 Timer 才被创建"的竞态
     volatile boolean destroyed;
     //图片上传+发送进行中禁止再次触发，防止连点重复发图
@@ -105,7 +110,158 @@ public class PrivateMsgActivity extends BaseActivity {
                 }
             });
 
-    boolean animVisible = true;
+    /**
+     * 私信·发送页状态机（README §6）：
+     * 收起态——只显示底部弓形「发私信」键；
+     * 展开态——上方输入区展开、弓形键变右向箭头「发送」；
+     * 点击空白或滚动 → 收起，但绝不清空已输入内容。
+     */
+    boolean inputExpanded = false;
+    /** 有新消息未读：收起态弓形键显示「新消息」并闪烁；仅收起态点击响应回底部 */
+    boolean hasNewMessage = false;
+    Timer newMsgBlinkTimer;
+
+    /** 展开输入区：显示输入区、弓形键切到「发送」箭头态。 */
+    void expandInput() {
+        if (inputExpanded) return;
+        inputExpanded = true;
+        //有新消息时进入输入态：不再闪烁（展开态弓形键显示发送箭头）
+        stopBlink();
+        if (layout_input != null) layout_input.setVisibility(View.VISIBLE);
+        if (bowBtn != null) bowBtn.setExpanded(true);
+    }
+
+    /** 收起输入区：隐藏输入区、弓形键回到「发私信」。不清空 EditText 内容。 */
+    void collapseInput() {
+        if (!inputExpanded) return;
+        inputExpanded = false;
+        if (layout_input != null) layout_input.setVisibility(View.GONE);
+        if (bowBtn != null) {
+            bowBtn.setExpanded(false);
+            bowBtn.setLabel(hasNewMessage ? "新消息" : "发私信");
+        }
+    }
+
+    /** 有新消息且处于收起态：弓形键显示「新消息」并闪烁。输入态不响应。 */
+    void showNewMessage() {
+        hasNewMessage = true;
+        if (inputExpanded) return; //正在输入不打断
+        if (bowBtn != null) {
+            bowBtn.setLabel("新消息");
+            startBlink();
+        }
+    }
+
+    void clearNewMessage() {
+        hasNewMessage = false;
+        stopNewBlink();
+        if (bowBtn != null) bowBtn.setLabel("发私信");
+    }
+
+    private void startBlink() {
+        stopNewBlink();
+        if (bowBtn == null || destroyed) return;
+        final boolean[] on = {false};
+        newMsgBlinkTimer = new Timer();
+        newMsgBlinkTimer.schedule(new TimerTask() {
+            @Override
+            public void run() {
+                runOnUiThread(() -> {
+                    if (bowBtn == null || destroyed) return;
+                    on[0] = !on[0];
+                    bowBtn.setAlpha(on[0] ? 1f : 0.35f);
+                });
+            }
+        }, 0, 500);
+    }
+
+    private void stopBlink() {
+        if (newMsgBlinkTimer != null) { newMsgBlinkTimer.cancel(); newMsgBlinkTimer = null; }
+        if (bowBtn != null) bowBtn.setAlpha(1f);
+    }
+
+    private void stopNewBlink() {
+        stopBlink();
+    }
+
+    /** 返回聊天底部并清除新消息提示。 */
+    private void scrollToBottomAndClear() {
+        if (msgView != null && adapter != null && !list.isEmpty()) {
+            msgView.scrollToPosition(list.size() - 1);
+        }
+        clearNewMessage();
+    }
+
+    //1在上面0在下面；show=true 显示、false 隐藏；up=true 向上滑入/向下滑出
+    private android.view.animation.TranslateAnimation getViewAnimation(
+            View view, boolean show, boolean up) {
+        int height = view.getMeasuredHeight() + 2;
+        android.view.animation.TranslateAnimation anim = new android.view.animation.TranslateAnimation(
+                0, 0,
+                (show ? (up ? height : -height) : 0),
+                (show ? 0 : (up ? -height : height)));
+        anim.setDuration(200);
+        anim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        anim.setFillAfter(true);
+        anim.setAnimationListener(new android.view.animation.Animation.AnimationListener() {
+            @Override
+            public void onAnimationStart(android.view.animation.Animation a) {
+                if (show) view.setVisibility(View.VISIBLE);
+            }
+            @Override
+            public void onAnimationEnd(android.view.animation.Animation a) {
+                if (!show) view.setVisibility(View.GONE);
+            }
+            @Override
+            public void onAnimationRepeat(android.view.animation.Animation a) { }
+        });
+        return anim;
+    }
+
+    /** 滚动中：qookie 主题隐藏弓形发送键（含展开的输入区一起收起），经典主题隐藏输入区。 */
+    private void onUserScrolling() {
+        if (qookieStyle) {
+            //收起全部展开内容（不影响已输入文本）
+            collapseInput();
+            //发私信弓形键随滚动隐藏
+            if (sendBtnAnimVisible && sendBtn != null) {
+                sendBtnAnimVisible = false;
+                sendBtn.startAnimation(getViewAnimation(sendBtn, false, true));
+            }
+        } else {
+            if (inputAnimVisible && layout_input != null) {
+                inputAnimVisible = false;
+                layout_input.startAnimation(getViewAnimation(layout_input, false, false));
+            }
+        }
+        //停滚后恢复：先撤掉旧定时器，避免堆积
+        if (animTimer != null) { animTimer.cancel(); animTimer = null; }
+    }
+
+    /** 停滚：250ms 后重新显示弓形键/输入区（qookie/经典各自的目标）。 */
+    private void scheduleRestoreOnIdle() {
+        if (animTimer != null) { animTimer.cancel(); animTimer = null; }
+        animTimer = new Timer();
+        animTimer.schedule(new TimerTask() {
+            @Override
+            public void run() {
+                runOnUiThread(() -> {
+                    if (destroyed) return;
+                    if (qookieStyle) {
+                        if (!sendBtnAnimVisible && sendBtn != null) {
+                            sendBtnAnimVisible = true;
+                            sendBtn.startAnimation(getViewAnimation(sendBtn, true, true));
+                        }
+                    } else {
+                        if (!inputAnimVisible && layout_input != null) {
+                            inputAnimVisible = true;
+                            layout_input.startAnimation(getViewAnimation(layout_input, true, false));
+                        }
+                    }
+                });
+            }
+        }, 250);
+    }
 
     /** 未输入且未聚焦 → 显示跑马灯覆盖层；聚焦（用户要输入）或有文本 → 隐藏 */
     private void updateHintMarquee() {
@@ -121,7 +277,10 @@ public class PrivateMsgActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_private_msg);
+        //仅 qookie 主题（新版 UI）用图纸弓形私信页；经典主题保持 1.4.9 原样。
+        //主题开关变更会重启进程，这里读一次即可。
+        qookieStyle = SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.NEW_UI_DESIGN, true);
+        setContentView(qookieStyle ? R.layout.activity_private_msg : R.layout.activity_private_msg_classic);
 
         msgView = findViewById(R.id.msg_view);
         msgLoading = findViewById(R.id.msg_loading);
@@ -149,15 +308,44 @@ public class PrivateMsgActivity extends BaseActivity {
         contentEt.setOnFocusChangeListener((v, hasFocus) -> updateHintMarquee());
         updateHintMarquee();
         sendBtn = findViewById(R.id.send_btn);
-        //发送按钮底色跟随主题强调色（用户反馈 2026-11-14）：background_privatemsg_send 是
-        //ShapeDrawable，ThemeApplier 不处理（见该 drawable 注释里的已知限制），绑定时直接改
-        //solid 色。mutate() 避免污染 drawable 共享缓存；从设置页换主题返回会重建本页，能吃到新色
-        android.graphics.drawable.GradientDrawable sendBg =
-                (android.graphics.drawable.GradientDrawable) sendBtn.getBackground().mutate();
-        sendBg.setColor(com.RobinNotBad.BiliClient.ui.theme.ThemeManager.getPrimary());
-        sendBtn.setBackground(sendBg);
-        //动画目标用外层 box：2×2 功能面板展开时滚动，面板跟输入行一起藏、一起回
+        //展开/收起的目标容器（含更多面板 + 输入行）
         layout_input = findViewById(R.id.layout_input_box);
+
+        if (qookieStyle) {
+            //qookie 主题：图纸弓形状态机（gen_dm_keyboard 同心圆弧弓形，底色主题色自绘）
+            bowBtn = (BowSendButton) sendBtn;
+            //初始为收起态：仅显示「发私信」，输入区整块 GONE。
+            bowBtn.setExpanded(false);
+            bowBtn.setLabel(hasNewMessage ? "新消息" : "发私信");
+            //README §6：点「发私信」→展开输入区、键变「发送」；展开态点键→发送；
+            //收起态若有新消息→回底部。长按「发私信」→回底部。
+            sendBtn.setOnClickListener(view -> {
+                if (!inputExpanded) {
+                    if (hasNewMessage) scrollToBottomAndClear();
+                    else expandInput();
+                } else {
+                    performSendText();
+                }
+            });
+            sendBtn.setOnLongClickListener(view -> {
+                if (!inputExpanded) {
+                    scrollToBottomAndClear();
+                    MsgUtil.showMsg("已回到最新消息");
+                    return true;
+                }
+                return false;
+            });
+        } else {
+            //经典主题：保持 1.4.9 原行为——输入区常显，发送键直接发送文本。
+            //发送底色跟随主题强调色（background_privatemsg_send 是 ShapeDrawable，ThemeApplier 不处理）
+            if (sendBtn.getBackground() instanceof android.graphics.drawable.GradientDrawable) {
+                android.graphics.drawable.GradientDrawable sendBg =
+                        (android.graphics.drawable.GradientDrawable) sendBtn.getBackground().mutate();
+                sendBg.setColor(com.RobinNotBad.BiliClient.ui.theme.ThemeManager.getPrimary());
+                sendBtn.setBackground(sendBg);
+            }
+            sendBtn.setOnClickListener(view -> performSendText());
+        }
 
         //输入功能面板：新版（表情/图片/换行同一行，无收起按钮）为默认；
         //设置「旧版私信输入布局」开启后恢复 2×2 带收起按钮。两套互斥，点 ➕ 都能展开/收起。
@@ -242,50 +430,39 @@ public class PrivateMsgActivity extends BaseActivity {
                         @Override
                         public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
                             super.onScrollStateChanged(recyclerView, newState);
-                            switch (newState) {
-                                case RecyclerView.SCROLL_STATE_DRAGGING:
-                                    if (!recyclerView.canScrollVertically(-1) && !isLoadingMore) {
-                                        loadMore();
-                                        Log.e("", "滑动到顶部，开始刷新");
-                                    }
-                                    break;
-                                case RecyclerView.SCROLL_STATE_IDLE:
-                                    //用户反馈"滑半天输入框也不弹"：原来只有 !animVisible 时才安排显示，
-                                    //且定时器可能被反复新建堆积。改为每次停滚都先取消旧定时器再重新安排，
-                                    //250ms 即弹出，保证只要停止滑动就一定能恢复输入框。
-                                    if (animTimer != null) { animTimer.cancel(); animTimer = null; }
-                                    animTimer = new Timer();
-                                    animTimer.schedule(new TimerTask() {
-                                        @Override
-                                        public void run() {
-                                            runOnUiThread(() -> {
-                                                if (!animVisible && layout_input != null) {
-                                                    layout_input.startAnimation(getViewAnimation(layout_input, true, true));
-                                                    animVisible = true;
-                                                }
-                                            });
-                                        }
-                                    }, 250);
-                                    break;
+                            if (newState == RecyclerView.SCROLL_STATE_DRAGGING
+                                    && !recyclerView.canScrollVertically(-1) && !isLoadingMore) {
+                                loadMore();
+                                Log.e("", "滑动到顶部，开始刷新");
+                            }
+                            //停滚后重新显示发私信键/输入区（用户要求：滚动时隐藏、停止时重现）
+                            if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                                scheduleRestoreOnIdle();
+                            }
+                            //图纸状态机：滚到底部看到最新消息时，若有未读新消息则清除提示
+                            if (newState == RecyclerView.SCROLL_STATE_IDLE
+                                    && !recyclerView.canScrollVertically(1) && hasNewMessage) {
+                                clearNewMessage();
                             }
                         }
 
                         @Override
                         public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                             super.onScrolled(recyclerView, dx, dy);
-                            //原来的 canScrollVertically(0) 只要下方还有消息就为真，导致轻微滑动也
-                            //隐藏输入框。测28改成只看 dy>=6（其实是手指上滑/看新消息），结果用户
-                            //反馈"向下滚动时输入框不隐藏"——手指下滑看历史时 dy<0 根本不触发。
-                            //测29改为**任一方向、任意幅度的纵向滚动都收起**（阈值 6 在圆屏慢速
-                            //拖动时单帧 dy 常只有 2~3，正是"滑了却不收"的残留原因）；且无论当前
-                            //是否已收起，先撤掉待显示定时器，避免刚收起又被上一次 IDLE 排的定时器弹回。
-                            if (dy != 0) {
-                                if (animTimer != null) { animTimer.cancel(); animTimer = null; }
-                                if (animVisible && layout_input != null) {
-                                    animVisible = false;
-                                    layout_input.startAnimation(getViewAnimation(layout_input, false, false));
-                                }
-                            }
+                            //README §6：滚动时收起全部展开内容（不影响已输入内容），
+                            //发私信弓形键/输入区随滚动隐藏；任一方向、任意幅度纵向滚动都触发。
+                            if (dy != 0) onUserScrolling();
+                        }
+                    });
+
+                    //README §6：点击空白处收起展开区（不影响已输入内容）。
+                    //挂在 RecyclerView 的触摸上：按下若处于展开态则收起，不拦截事件继续滚动。
+                    msgView.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+                        @Override
+                        public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
+                            if (qookieStyle && e.getAction() == MotionEvent.ACTION_DOWN && inputExpanded)
+                                collapseInput();
+                            return false;
                         }
                     });
 
@@ -320,10 +497,13 @@ public class PrivateMsgActivity extends BaseActivity {
         };
         bindAuxClick(R.id.pic_new_btn, picClick);
         bindAuxClick(R.id.pic_btn, picClick);
+    }
 
+    /** 展开态点击弓形「发送」键：执行文本发送（从原 sendBtn 点击逻辑抽出）。 */
+    private void performSendText() {
         //文本发送此前无防抖，连点重复发两条（图片路径有 sendingImage 守卫，文本没有）（E-02）。
         //现在统一走 SendGuard：3 秒内同一会话只放行一次，重复点击会明确提示「请勿频繁点击」
-        sendBtn.setOnClickListener(view -> CenterThreadPool.run(() -> {
+        CenterThreadPool.run(() -> {
             try {
                 //保留原始文本（含首尾/连续换行），只用 trim 判断是否为空
                 String content = contentEt.getText().toString();
@@ -354,6 +534,8 @@ public class PrivateMsgActivity extends BaseActivity {
                             SharedPreferencesUtil.removeValue(draftKey());
                             MsgUtil.showMsg("发送成功");
                             refresh();
+                            //发送成功回到收起态（图纸初始态：仅底部发私信键）
+                            collapseInput();
                         } else {
                             String msg = result.optString("message", result.optString("msg", "发送失败"));
                             //失败允许立刻重试，不让人干等 3 秒
@@ -369,7 +551,7 @@ public class PrivateMsgActivity extends BaseActivity {
                 SendGuard.reset("private_msg_" + uid);
                 runOnUiThread(() -> MsgUtil.showMsg("发送失败：" + e.getMessage()));
             }
-        }));
+        });
     }
 
     /** 发图前的确认：选图后不再直接上传，避免手滑发出。 */
@@ -433,36 +615,6 @@ public class PrivateMsgActivity extends BaseActivity {
             }
         });
     }
-    //1在上面0在下面
-
-    private TranslateAnimation getViewAnimation(View view, boolean show_or_hide, boolean up_or_down) {
-        int height = view.getMeasuredHeight() + 2;
-        TranslateAnimation anim;
-        anim = new TranslateAnimation(0, 0,
-                (show_or_hide ? (up_or_down ? height : -height) : 0),
-                (show_or_hide ? 0 : (up_or_down ? -height : height)));
-        anim.setDuration(200);
-        AccelerateDecelerateInterpolator i = new AccelerateDecelerateInterpolator();
-        anim.setInterpolator(i);
-        anim.setFillAfter(true);
-        anim.setAnimationListener(new Animation.AnimationListener() {
-            @Override
-            public void onAnimationStart(Animation animation) {
-                if (show_or_hide) view.setVisibility(View.VISIBLE);
-            }
-
-            @Override
-            public void onAnimationEnd(Animation animation) {
-                if (!show_or_hide) view.setVisibility(View.GONE);
-            }
-
-            @Override
-            public void onAnimationRepeat(Animation animation) {
-            }
-        });
-        return anim;
-    }
-
     @Override
     protected void onPause() {
         //正常返回/切后台都会走这里，把没发出去的文本留下来
@@ -476,9 +628,10 @@ public class PrivateMsgActivity extends BaseActivity {
         destroyed = true;
         if (refreshTimer != null) refreshTimer.cancel();
         refreshTimer = null;
-        //animTimer 由聊天动画创建，不取消的话会在页面销毁后继续持有 Activity
-        if (animTimer != null) animTimer.cancel();
-        animTimer = null;
+        //停滚恢复定时器不取消会在页面销毁后继续持有 Activity
+        if (animTimer != null) { animTimer.cancel(); animTimer = null; }
+        //新消息闪烁定时器不取消会在页面销毁后继续持有 Activity
+        stopBlink();
         super.onDestroy();
     }
 
@@ -506,8 +659,11 @@ public class PrivateMsgActivity extends BaseActivity {
                         java.util.Set<Long> seen = new java.util.HashSet<>();
                         for (PrivateMessage m : list) seen.add(PrivateMsgAdapter.keyOf(m));
                         int added = 0;
+                        boolean incoming = false;
+                        long myMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0);
                         for (PrivateMessage msg : newList) {
                             if (msg == null || !seen.add(PrivateMsgAdapter.keyOf(msg))) continue;
+                            if (msg.uid != myMid) incoming = true; //对方发来的（非自己发的）
                             list.add(msg);
                             adapter.notifyItemInserted(list.size() - 1);
                             added++;
@@ -515,6 +671,8 @@ public class PrivateMsgActivity extends BaseActivity {
                         if (added > 0) {
                             adapter.notifyItemRangeChanged(oldListSize - 1, list.size());
                             msgView.smoothScrollToPosition(list.size() - 1);
+                            //README §6（仅 qookie 主题）：收到对方新消息，收起态弓形键变「新消息」闪烁；输入态不响应
+                            if (incoming && qookieStyle) showNewMessage();
                         }
                         //撤回事件（msg_type=5）入列后，把它引用的原消息行重绑成「已撤回」提示行
                         //（对方/其他端撤回时原消息早已入列且内容可见，靠事件触发隐藏）。
