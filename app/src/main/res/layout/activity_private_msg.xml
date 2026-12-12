@@ -60,14 +60,22 @@
          点击展开：上方输入区（图片/表情/换行 + 输入框/➕），键变右向箭头=发送；
          点击空白或滚动：输入区收起，但不清空已输入内容。
          弓形键的几何比例由 BowSendButton 按图纸绘制。 -->
+    <!-- 底部输入停靠区：宽度按图纸比例（弓形跨度212.2 / 屏幕直径350 ≈ 60.6%），由 Activity
+         按实际屏宽设定并居中。内部垂直排列：输入区在上、弓形发送键在下，二者不再贴底重叠。 -->
+    <LinearLayout
+        android:id="@+id/input_dock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:orientation="vertical"
+        android:paddingBottom="0dp">
+
     <LinearLayout
         android:id="@+id/layout_input_box"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
         android:orientation="vertical"
-        android:paddingHorizontal="6dp"
-        android:paddingBottom="4dp"
+        android:paddingHorizontal="4dp"
         android:visibility="gone">
 
         <!-- ① 更多面板：➕ 切换。图纸里为「图片 / 表情 / 换行」三个圆角方钮同一行 -->
@@ -91,7 +99,7 @@
                 <ImageButton
                     android:id="@+id/pic_new_btn"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="36dp"
                     android:layout_weight="1"
                     android:layout_marginHorizontal="5dp"
                     android:background="@drawable/background_privatemsg_aux"
@@ -101,7 +109,7 @@
                 <ImageButton
                     android:id="@+id/emote_new_btn"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="36dp"
                     android:layout_weight="1"
                     android:layout_marginHorizontal="5dp"
                     android:background="@drawable/background_privatemsg_aux"
@@ -111,7 +119,7 @@
                 <ImageButton
                     android:id="@+id/newline_new_btn"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="36dp"
                     android:layout_weight="1"
                     android:layout_marginHorizontal="5dp"
                     android:background="@drawable/background_privatemsg_aux"
@@ -197,7 +205,8 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ② 输入行：输入框（图纸「点击输入文本」） + ➕ -->
+        <!-- ② 输入行：输入框（图纸「点击输入文本」） + ➕
+             高度按图纸缩放：输入框/加号均为 50×0.8579 ≈ 42.9 图纸单位。 -->
         <RelativeLayout
             android:id="@+id/layout_input"
             android:layout_width="match_parent"
@@ -212,10 +221,10 @@
                 android:layout_toStartOf="@id/more_btn"
                 android:background="@drawable/background_edittext_privatemsg"
                 android:hint="@string/hint_private_message"
-                android:maxHeight="128dp"
-                android:minHeight="48dp"
+                android:maxHeight="96dp"
+                android:minHeight="36dp"
                 android:paddingHorizontal="8dp"
-                android:paddingVertical="6dp"
+                android:paddingVertical="4dp"
                 android:textColorHint="@color/text_hint"
                 android:textCursorDrawable="@drawable/cursor_drawable"
                 android:textSize="13sp"
@@ -234,9 +243,9 @@
                 android:layout_toStartOf="@id/more_btn"
                 android:background="@drawable/background_edittext_privatemsg"
                 android:gravity="center_vertical"
-                android:minHeight="48dp"
+                android:minHeight="36dp"
                 android:paddingHorizontal="8dp"
-                android:paddingVertical="6dp"
+                android:paddingVertical="4dp"
                 android:text="@string/hint_private_message_marquee"
                 android:textColor="@color/text_hint"
                 android:textSize="13sp"
@@ -245,8 +254,8 @@
             <!-- ➕：展开/收起上方功能面板（图纸中为细线十字，位于输入框右侧） -->
             <ImageButton
                 android:id="@+id/more_btn"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_alignParentEnd="true"
                 android:background="@drawable/background_privatemsg_aux"
                 android:contentDescription="更多功能"
@@ -254,13 +263,16 @@
         </RelativeLayout>
     </LinearLayout>
 
-    <!-- ③ 图纸中的同心圆弧弓形发送键：收起态「发私信」/ 展开态右向箭头，始终常驻底部。
-         几何严格按图纸由 BowSendButton 自绘（非普通胶囊）；底色跟随主题色。 -->
+    <!-- ③ 图纸中的同心圆弧弓形发送键：收起态「发私信」/ 展开态右向箭头，位于输入区下方。
+         几何严格按图纸由 BowSendButton 自绘（非普通胶囊）；底色跟随主题色。
+         宽度 match_parent（由 input_dock 约束到图纸 60.6% 屏宽），居中。 -->
     <com.RobinNotBad.BiliClient.ui.widget.BowSendButton
         android:id="@+id/send_btn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
+        android:layout_gravity="center_horizontal"
         android:clickable="true"
         android:contentDescription="发送私信" />
+
+    </LinearLayout><!-- input_dock -->
 </FrameLayout>

@@ -22,8 +22,9 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
 /**
- * 私信页 qookie 主题门槛回归（1.5.0-1）：
- * 仅 NEW_UI_DESIGN（qookie 主题）开启时启用图纸弓形样式；关闭时保持 1.4.9 经典布局/行为。
+ * 私信页 qookie 主题门槛回归（1.5.0-2）：
+ * 仅 PLAYER_QOOKIE_GLOBAL_ENABLE（qookie 主题开关，与播放器统一）开启时启用图纸弓形样式；
+ * 关闭时保持 1.4.9 经典布局/行为。
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -32,13 +33,13 @@ public class PrivateMsgThemeGateTest {
 
     @After
     public void restore() {
-        //恢复默认（qookie 开启），避免污染其它测试
-        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.NEW_UI_DESIGN, true);
+        //恢复默认（qookie 主题关闭），避免污染其它测试
+        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false);
     }
 
     @Test
     public void qookieOnLoadsBlueprintBowButton() {
-        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.NEW_UI_DESIGN, true);
+        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, true);
         ActivityController<PrivateMsgActivity> c = Robolectric.buildActivity(PrivateMsgActivity.class);
         PrivateMsgActivity a = c.setup().get();
         assertTrue("qookie 主题应启用图纸样式", a.qookieStyle);
@@ -49,7 +50,7 @@ public class PrivateMsgThemeGateTest {
 
     @Test
     public void qookieOffLoadsClassicImageButton() {
-        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.NEW_UI_DESIGN, false);
+        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false);
         ActivityController<PrivateMsgActivity> c = Robolectric.buildActivity(PrivateMsgActivity.class);
         PrivateMsgActivity a = c.setup().get();
         assertFalse("关闭 qookie 主题应走经典样式", a.qookieStyle);

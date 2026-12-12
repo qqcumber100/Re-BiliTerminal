@@ -57,7 +57,8 @@ public class PrivateMsgActivity extends BaseActivity {
     /** 发送键：qookie 主题下是弓形 BowSendButton，经典主题下是普通 ImageButton */
     View sendBtn;
     BowSendButton bowBtn;
-    /** 仅 qookie 主题（NEW_UI_DESIGN）启用图纸弓形状态机；经典主题保持 1.4.9 原行为 */
+    /** 仅 qookie 主题（PLAYER_QOOKIE_GLOBAL_ENABLE）启用图纸弓形状态机；经典主题保持 1.4.9 原行为。
+     *  与播放器 qookie 主题开关统一：关掉 qookie 主题后私信页也回到 1.4.9 原版样式。 */
     boolean qookieStyle = true;
 
     /** 给可能存在的功能按钮绑定点击（新版/旧版布局二选一，另一套容器为 GONE） */
@@ -218,15 +219,37 @@ public class PrivateMsgActivity extends BaseActivity {
         return anim;
     }
 
+    /**
+     * qookie 主题弓形发送键的淡出/淡入（README：滚动时发私信键隐藏、停滚后重新显示）。
+     * 用透明度而非位移：按钮在原位淡出消失，不会“弹到上面去”。
+     */
+    private android.view.animation.AlphaAnimation fadeSendBtn(final boolean show) {
+        android.view.animation.AlphaAnimation anim =
+                new android.view.animation.AlphaAnimation(show ? 0f : 1f, show ? 1f : 0f);
+        anim.setDuration(160);
+        anim.setFillAfter(true);
+        anim.setAnimationListener(new android.view.animation.Animation.AnimationListener() {
+            @Override public void onAnimationStart(android.view.animation.Animation a) {
+                if (show) sendBtn.setVisibility(View.VISIBLE);
+            }
+            @Override public void onAnimationEnd(android.view.animation.Animation a) {
+                if (!show) sendBtn.setVisibility(View.GONE);
+            }
+            @Override public void onAnimationRepeat(android.view.animation.Animation a) { }
+        });
+        return anim;
+    }
+
     /** 滚动中：qookie 主题隐藏弓形发送键（含展开的输入区一起收起），经典主题隐藏输入区。 */
     private void onUserScrolling() {
         if (qookieStyle) {
             //收起全部展开内容（不影响已输入文本）
             collapseInput();
-            //发私信弓形键随滚动隐藏
+            //发私信弓形键随滚动淡出隐藏（原位消失，不上弹）
             if (sendBtnAnimVisible && sendBtn != null) {
                 sendBtnAnimVisible = false;
-                sendBtn.startAnimation(getViewAnimation(sendBtn, false, true));
+                sendBtn.clearAnimation();
+                sendBtn.startAnimation(fadeSendBtn(false));
             }
         } else {
             if (inputAnimVisible && layout_input != null) {
@@ -250,7 +273,8 @@ public class PrivateMsgActivity extends BaseActivity {
                     if (qookieStyle) {
                         if (!sendBtnAnimVisible && sendBtn != null) {
                             sendBtnAnimVisible = true;
-                            sendBtn.startAnimation(getViewAnimation(sendBtn, true, true));
+                            sendBtn.clearAnimation();
+                            sendBtn.startAnimation(fadeSendBtn(true));
                         }
                     } else {
                         if (!inputAnimVisible && layout_input != null) {
@@ -277,9 +301,9 @@ public class PrivateMsgActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        //仅 qookie 主题（新版 UI）用图纸弓形私信页；经典主题保持 1.4.9 原样。
-        //主题开关变更会重启进程，这里读一次即可。
-        qookieStyle = SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.NEW_UI_DESIGN, true);
+        //仅 qookie 主题（播放器 qookie 主题开关 PLAYER_QOOKIE_GLOBAL_ENABLE）用图纸弓形私信页；
+        //关闭 qookie 主题后私信页回到 1.4.9 原版布局，与播放器回原版保持同一口径。
+        qookieStyle = SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false);
         setContentView(qookieStyle ? R.layout.activity_private_msg : R.layout.activity_private_msg_classic);
 
         msgView = findViewById(R.id.msg_view);
@@ -312,6 +336,19 @@ public class PrivateMsgActivity extends BaseActivity {
         layout_input = findViewById(R.id.layout_input_box);
 
         if (qookieStyle) {
+            //图纸几何：viewBox 440 中大圆即屏幕（直径 350），弓形发送键控制点跨度 212.2，
+            //故整块输入停靠区宽度 = 屏宽 × 212.2/350 ≈ 60.6%，水平居中——
+            //这样弓形键与各按钮相对屏幕的大小与图纸逐点一致（不再占满整宽）。
+            View dock = findViewById(R.id.input_dock);
+            if (dock != null) {
+                int screenW = getResources().getDisplayMetrics().widthPixels;
+                int dockW = Math.round(screenW * (BowSendButton.CTRL_HALF * 2f / 350f));
+                android.widget.FrameLayout.LayoutParams lp =
+                        (android.widget.FrameLayout.LayoutParams) dock.getLayoutParams();
+                lp.width = dockW;
+                lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+                dock.setLayoutParams(lp);
+            }
             //qookie 主题：图纸弓形状态机（gen_dm_keyboard 同心圆弧弓形，底色主题色自绘）
             bowBtn = (BowSendButton) sendBtn;
             //初始为收起态：仅显示「发私信」，输入区整块 GONE。

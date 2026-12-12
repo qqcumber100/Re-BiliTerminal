@@ -9,7 +9,10 @@ import android.widget.EditText;
 
 import com.RobinNotBad.BiliClient.R;
 import com.RobinNotBad.BiliClient.ui.widget.BowSendButton;
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -28,6 +31,17 @@ import org.robolectric.annotation.GraphicsMode;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 33)
 public class PrivateMsgStateMachineTest {
+
+    @Before
+    public void enableQookie() {
+        //状态机是 qookie 图纸页专属：显式打开 qookie 主题开关（现由 PLAYER_QOOKIE_GLOBAL_ENABLE 门控）
+        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, true);
+    }
+
+    @After
+    public void restore() {
+        SharedPreferencesUtil.putBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false);
+    }
 
     @Test
     public void initialStateIsCollapsed() {

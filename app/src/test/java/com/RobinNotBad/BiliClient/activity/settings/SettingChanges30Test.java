@@ -33,20 +33,24 @@ public class SettingChanges30Test {
     @Test
     public void themePageOnlyKeepsIntroAuthorAndPlayerEntry() {
         List<SettingSection> s = SettingQookieThemeActivity.buildSections(ctx());
-        assertEquals(4, s.size());
+        assertEquals(5, s.size());
         assertEquals("text", s.get(1).type);
         assertEquals("open", s.get(2).type);
         assertEquals("@qcumber100", s.get(2).name);
         assertEquals(UserInfoActivity.class.getName(), s.get(2).id);
         assertEquals("作者卡片应带头像", SettingQookieThemeActivity.AUTHOR_MID, s.get(2).avatarMid);
-        assertEquals("播放器设置", s.get(3).name);
-        assertEquals(SettingQookiePlayerActivity.class.getName(), s.get(3).id);
+        //用户要求：qookie 主题全局开关移到上一级、作者卡片下方
+        assertEquals("switch_qookie_global", s.get(3).type);
+        assertEquals(SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, s.get(3).id);
+        assertEquals("播放器设置", s.get(4).name);
+        assertEquals(SettingQookiePlayerActivity.class.getName(), s.get(4).id);
     }
 
     @Test
     public void playerPageHoldsAllFormerPlayerSettings() {
         List<SettingSection> s = SettingQookiePlayerActivity.buildSections(ctx());
-        assertTrue("全局开关应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE));
+        //全局开关已移到上一级 qookie 主题设置页，不再在本页
+        assertFalse("全局开关应已移出播放器页", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE));
         assertTrue("右上随心应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_PLUS_TOP));
         assertTrue("左下随心应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_PLUS_BOTTOM));
         assertTrue("右下随心应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_PLUS_RIGHT));
