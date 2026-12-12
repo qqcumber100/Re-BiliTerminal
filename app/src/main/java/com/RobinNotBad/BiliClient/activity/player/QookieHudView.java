@@ -175,7 +175,6 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
     // 「更多」展开弧槽：5 槽（2 缓冲 + 3 可见），端点 -38°/46°，可见 -17°/4°/25°
     // 恢复为 1.4.9（测32）最后版本的滑动+渐隐实现。
     private static final int[] MORE_SLOT_ANGLES = {-38, -17, 4, 25, 46};
-    private static final int MORE_VISIBLE = 3;
     private static final int MORE_SLOT_COUNT = MORE_SLOT_ANGLES.length;
     private static final float SLOT_STEP_DEG = 21f;
     private static final float SLOT_VISIBLE_EDGE = 30f;
@@ -410,6 +409,10 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
 
     @Override
     protected void onDetachedFromWindow() {
+        //detach 后延迟回调仍会执行：crownIdle(400ms) 会往宿主回调滚动结束、
+        //hideLockHint(2000ms) 会动 btnLock，页面已退出时不该再跑（会多握一会儿 View 引用）。
+        removeCallbacks(crownIdle);
+        removeCallbacks(hideLockHint);
         ThemeManager.removeListener(this);
         super.onDetachedFromWindow();
     }
@@ -1030,7 +1033,9 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
         // 更多弧槽：与圆周按钮同尺寸（1.4.9 测32 实现）
         for (int i = 0; i < MORE_SLOT_COUNT; i++)
             placeOnOrbit(moreSlots[i], slotAngles[i], d, d);
-        // 展开区滚动覆盖层：覆盖整段展开弧(-38°~38° 及轨道内外缘)的外接矩形。
+        // 展开区滚动覆盖层：覆盖整段展开弧及轨道内外缘的外接矩形。
+        // 角度范围取 -52°~60°：比可见槽位(-17°~25°)与轨道描边(-38°~38°)更宽，
+        // 让槽位滑入/滑出途中(端点 -38°/46°)以及弧两端空白都还能接住滚动。
         // 覆盖到轨道内缘(圆心方向)与外缘(半径外扩一个按钮)，让「按钮之间」「按钮与轨道
         // 边缘之间」的空白都能滚。它是最底层子 View，圆周/弧槽按钮在其上层，不挡点击；
         // 且 setClickable(true) 使其成为 touch target，手指划出区域后 MOVE/UP 仍送达。
