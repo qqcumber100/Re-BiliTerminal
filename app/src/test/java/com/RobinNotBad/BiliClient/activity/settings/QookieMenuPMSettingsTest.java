@@ -32,9 +32,10 @@ public class QookieMenuPMSettingsTest {
     @Test
     public void themePageHasNewEntries() {
         List<SettingSection> s = SettingQookieThemeActivity.buildSections(ctx());
-        assertEquals(7, s.size());
+        assertEquals(8, s.size());
         assertTrue(hasId(s, SettingQookieMenuActivity.class.getName()));
         assertTrue(hasId(s, SettingQookiePrivateMsgActivity.class.getName()));
+        assertTrue(hasId(s, SettingQookiePageActivity.class.getName()));
     }
 
     @Test

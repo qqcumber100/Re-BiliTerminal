@@ -33,7 +33,9 @@ public class SettingChanges30Test {
     @Test
     public void themePageOnlyKeepsIntroAuthorAndPlayerEntry() {
         List<SettingSection> s = SettingQookieThemeActivity.buildSections(ctx());
-        assertEquals(7, s.size());
+        //新增「页面样式」入口（首尾卡片滚正中）后共 8 项
+        assertEquals(8, s.size());
+        assertTrue("主题页应有页面样式入口", hasName(s, "页面样式"));
         assertEquals("text", s.get(1).type);
         assertEquals("open", s.get(2).type);
         assertEquals("@qcumber100", s.get(2).name);

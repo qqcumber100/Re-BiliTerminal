@@ -114,6 +114,11 @@ public class SharedPreferencesUtil {
      * 触发条件：开启圆屏适配(KEY_ROUND_ENABLED) 或设备被自动识别为圆屏，且 qookie 主题未开。
      */
     public static final String QOOKIE_ROUND_PROMPT_SHOWN = "qookie_round_prompt_shown";
+    /**
+     * qookie 页面样式：让列表第一个/最后一个卡片也能滚动到屏幕正中（解决圆屏裁剪首尾卡片）。
+     * 仅 qookie 主题开启时生效；默认开。
+     */
+    public static final String QOOKIE_FIRST_LAST_CENTER = "qookie_first_last_center";
     // ---- qookie 环形菜单（图纸 gen_wheel 轮盘式 / gen_fan 扇叶式）----
     /** 主菜单是否使用 qookie 环形菜单：0=轮盘式(gen_wheel)，1=扇叶式(gen_fan)。仅 qookie 主题开启时生效 */
     public static final String QOOKIE_MENU_STYLE = "qookie_menu_style";
