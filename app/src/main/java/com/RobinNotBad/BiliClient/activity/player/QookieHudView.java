@@ -172,14 +172,14 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
     /** 全部圆周按钮按 id 索引，便于顺序串/显隐配置（与 BUTTON_IDS 对应）。 */
     private final ImageButton[] orbitButtons = new ImageButton[BUTTON_IDS.length];
 
-    // 「更多」展开弧槽：5 槽（2 缓冲 + 3 可见），对称布置在 ±38° 的固定按钮之间
-    private static final int[] MORE_SLOT_ANGLES = {-34, -17, 0, 17, 34};
-    private static final int MORE_VISIBLE = 3;
+    // 「更多」展开弧槽：测42 起固定显示 2 个按钮，对称放在 ±12°——
+    // 直径 btnR*2=48 的两个按钮中心距 2*135*sin(12°)≈56 > 48，彼此留出空隙；
+    // 距两侧固定按钮(±38°)约 26°，也不会挤在一起。滚动改成在这两槽间翻页切换功能。
+    private static final int[] MORE_SLOT_ANGLES = {-12, 12};
+    private static final int MORE_VISIBLE = 2;
     private static final int MORE_SLOT_COUNT = MORE_SLOT_ANGLES.length;
-    private static final float SLOT_STEP_DEG = 17f;
-    private static final float SLOT_VISIBLE_EDGE = 17f;
-    /** 边缘槽位最低可见度：靠近两侧时淡出但不隐藏（避免按钮"自动消失"）。 */
-    private static final float SLOT_EDGE_MIN_ALPHA = 0.35f;
+    /** 滚动灵敏度：一步约等于一个功能项；不再用于角度滑动（角度固定）。 */
+    private static final float SLOT_STEP_DEG = 24f;
     private ImageButton[] moreSlots;
     private final float[] slotAngles = new float[MORE_SLOT_COUNT];
     /** 槽位当前绑定的功能缓存：滚动逐帧只在「功能真的变了」时才重设图标/背景，
@@ -197,7 +197,8 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
             R.drawable.icon_danmaku_toggle, R.drawable.icon_rotate, R.drawable.icon_quality_hd};
     private float moreScroll = 0f;
     private boolean interactionBacktrackAvailable;
-    private float moreScrollMax() { return (float) Math.max(0, moreActions.size() - 1); }
+    /** 一次显示 2 个：翻页上限让最后一页仍能同时显示末两项，不留单按钮空档。 */
+    private float moreScrollMax() { return (float) Math.max(0, moreActions.size() - MORE_VISIBLE); }
     private float scrollDownY = -1f;
     private boolean scrollMoved = false;
     /** 覆盖整个展开弧区的透明滚动层：空白处也能滚，不打断。 */
@@ -962,18 +963,16 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
     }
 
     private void refreshMoreSlots() {
-        int base = (int) Math.floor(moreScroll);
-        float frac = moreScroll - base;
+        // 测42：固定显示 2 个按钮（±12°），不再有角度滑动与边缘渐隐。
+        // moreScroll 取整作为当前页首项，两个槽依次绑定 page、page+1。
+        int page = Math.max(0, (int) Math.floor(moreScroll + 0.5f)); // 四舍五入吸附到整项
         for (int i = 0; i < MORE_SLOT_COUNT; i++) {
-            int idx = base + i - 1;
+            int idx = page + i;
             ImageButton b = moreSlots[i];
-            float angle = (float) MORE_SLOT_ANGLES[i] - frac * SLOT_STEP_DEG;
-            slotAngles[i] = angle;
+            slotAngles[i] = (float) MORE_SLOT_ANGLES[i]; // 角度固定，不再随 frac 滑动
             if (idx >= 0 && idx < moreActions.size() && moreOpened && !isLocked) {
                 MoreAction ma = moreActions.get(idx);
-                //仅当这一槽绑定的功能真的变化时才重设图标/背景：逐帧 setImageResource +
-                //setBackgroundResource 是图标抖动、抽搐的根因；滚动时只更新角度与透明度，
-                //图标保持静止才丝滑跟手。
+                // 仅当绑定功能真的变化时才重设图标/背景，避免逐帧 setImageResource 抖动。
                 if (slotBoundIdx[i] != idx || slotBoundAction[i] != ma) {
                     b.setImageResource(moreActionIcon(ma));
                     b.setContentDescription(ma == MoreAction.INTERACTION_BACKTRACK
@@ -985,11 +984,8 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
                     slotBoundIdx[i] = idx;
                     slotBoundAction[i] = ma;
                 }
-                // 边缘槽位淡出但不再自动隐藏（用户要求：按钮靠近两边不要消失）。
-                // 保留最低可见度 SLOT_EDGE_MIN_ALPHA，始终 VISIBLE，避免按钮滚到两侧就看不见。
-                float rawAlpha = Math.max(0f, Math.min(1f, SLOT_VISIBLE_EDGE + 1f - Math.abs(angle)));
-                float alpha = SLOT_EDGE_MIN_ALPHA + (1f - SLOT_EDGE_MIN_ALPHA) * rawAlpha;
-                b.setAlpha(alpha);
+                // 不渐隐：可见按钮始终保持完全实心。
+                b.setAlpha(1f);
                 b.setVisibility(View.VISIBLE);
             } else {
                 b.setVisibility(View.GONE);

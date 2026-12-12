@@ -876,14 +876,52 @@ public class QookieHudViewTest {
         ImageButton[] slots = (ImageButton[]) slotsField.get(hud);
         int visible = 0;
         for (ImageButton slot : slots) {
-            // 除功能项不足导致的 GONE 外，展开的槽位不应再因靠近边缘而 INVISIBLE
             if (slot.getVisibility() != View.GONE) {
                 assertEquals("展开槽位不应被设为 INVISIBLE（自动隐藏）", View.VISIBLE, slot.getVisibility());
-                assertTrue("边缘槽位应保留最低可见度", slot.getAlpha() >= 0.34f);
+                //测42：一次只显示 2 个，且完全实心、不渐隐
+                assertEquals("可见展开按钮必须完全不透明（不渐隐）", 1f, slot.getAlpha(), 0.001f);
                 visible++;
             }
         }
-        assertTrue("应至少有一个展开槽位可见", visible > 0);
+        assertTrue("应正好显示 2 个展开按钮", visible == 2);
+    }
+
+    @Test
+    public void expandShowsExactlyTwoFixedOpaqueButtons() throws Exception {
+        QookieHudView hud = new QookieHudView(ApplicationProvider.getApplicationContext());
+        int spec = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
+        hud.measure(spec, spec);
+        hud.layout(0, 0, 480, 480);
+        hud.setMoreOpened(true);
+
+        Field angles = QookieHudView.class.getDeclaredField("MORE_SLOT_ANGLES");
+        angles.setAccessible(true);
+        int[]Ang = (int[]) angles.get(null);
+        assertEquals("只应有 2 个固定槽位", 2, Ang.length);
+        int gapDeg = Ang[1] - Ang[0];
+        assertTrue("两按钮之间应留角度间隔（不重叠）", gapDeg >= 20);
+
+        // 角度固定：滚动后槽位角度不变、按钮仍 2 个且保持不透明
+        java.lang.reflect.Method setOffset = QookieHudView.class.getDeclaredMethod("setScrollOffset", float.class);
+        setOffset.setAccessible(true);
+        setOffset.invoke(hud, 3.4f);
+        Field slotAnglesF = QookieHudView.class.getDeclaredField("slotAngles");
+        slotAnglesF.setAccessible(true);
+        float[] sa = (float[]) slotAnglesF.get(hud);
+        assertEquals("左槽角度固定", (float) Ang[0], sa[0], 0.001f);
+        assertEquals("右槽角度固定", (float) Ang[1], sa[1], 0.001f);
+
+        java.lang.reflect.Field slotsField = findField(QookieHudView.class, "moreSlots");
+        slotsField.setAccessible(true);
+        ImageButton[] slots = (ImageButton[]) slotsField.get(hud);
+        int visible = 0;
+        for (ImageButton s : slots) {
+            if (s.getVisibility() != View.GONE) {
+                assertEquals(1f, s.getAlpha(), 0.001f);
+                visible++;
+            }
+        }
+        assertEquals("滚动后仍只显示 2 个不透明按钮", 2, visible);
     }
 
     @Test
