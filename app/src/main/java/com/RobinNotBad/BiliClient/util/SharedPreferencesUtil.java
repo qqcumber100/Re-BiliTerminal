@@ -103,6 +103,20 @@ public class SharedPreferencesUtil {
      * 前置条件：设备被识别为圆屏，或已打开「圆屏适配」；不满足时开关会被回滚。
      */
     public static final String PLAYER_QOOKIE_GLOBAL_ENABLE = "player_qookie_global_enable";
+    // ---- qookie 环形菜单（图纸 gen_wheel 轮盘式 / gen_fan 扇叶式）----
+    /** 主菜单是否使用 qookie 环形菜单：0=轮盘式(gen_wheel)，1=扇叶式(gen_fan)。仅 qookie 主题开启时生效 */
+    public static final String QOOKIE_MENU_STYLE = "qookie_menu_style";
+    /** 环形菜单按钮是否双击才触发跳转（README：松手不跳转，可设置为双击触发）。默认关=单击跳转 */
+    public static final String QOOKIE_MENU_DOUBLE_TAP = "qookie_menu_double_tap";
+    /** 环形菜单呼出时是否隐藏页面内容（README：避免半透明重叠）。默认开 */
+    public static final String QOOKIE_MENU_HIDE_CONTENT = "qookie_menu_hide_content";
+    /** 环形菜单呼出灵敏度（滑动触发阈值，dp），数值项：默认 24 */
+    public static final String QOOKIE_MENU_SENSITIVITY = "qookie_menu_sensitivity";
+    // ---- qookie 私信设置 ----
+    /** 长按「发私信」弓形键是否回到底部（README §6）。默认开 */
+    public static final String QOOKIE_PM_LONG_PRESS_BOTTOM = "qookie_pm_long_press_bottom";
+    /** 发私信键滚动隐藏的累计距离阈值（dp），数值项：默认 48 */
+    public static final String QOOKIE_PM_HIDE_THRESHOLD_DP = "qookie_pm_hide_threshold_dp";
     public static final String RECENT_UP_DISPLAY_ENABLE = "recent_up_display_enable";
     public static final String API_RETRY_INTERVAL_SECONDS = "api_retry_interval_seconds";
     public static final String API_RETRY_MAX_TIMES = "api_retry_max_times";

@@ -77,6 +77,13 @@ public class PrivateMsgActivity extends BaseActivity {
     //经典主题输入区动画可见态；qookie 主题弓形发送键动画可见态
     boolean inputAnimVisible = true;
     boolean sendBtnAnimVisible = true;
+    //发私信键的滚动隐藏阈值：连续滚动累计超过该距离（按屏幕密度换算 px）才隐藏，
+    //避免表冠/触摸的轻微滚动就触发（太灵敏）。停滚恢复时清零累积。
+    /** 阈值默认值（dp），实际值由 qookie 私信设置提供，缺省回退到此值。 */
+    private static final int SCROLL_HIDE_THRESHOLD_DP_DEFAULT =
+            com.RobinNotBad.BiliClient.activity.settings.SettingQookiePrivateMsgActivity.HIDE_THRESHOLD_DEFAULT;
+    private float scrollHideAccumPx = 0f;
+    private int scrollHideThresholdPx = -1; // -1 表示尚未按密度计算
     //refreshTimer 在后台线程创建，onDestroy 可能早于它：靠该标志闭合"销毁后 Timer 才被创建"的竞态
     volatile boolean destroyed;
     //图片上传+发送进行中禁止再次触发，防止连点重复发图
@@ -270,6 +277,8 @@ public class PrivateMsgActivity extends BaseActivity {
             public void run() {
                 runOnUiThread(() -> {
                     if (destroyed) return;
+                    //停稳后清零滚动累积，下一轮须重新累计到阈值才隐藏
+                    scrollHideAccumPx = 0f;
                     if (qookieStyle) {
                         if (!sendBtnAnimVisible && sendBtn != null) {
                             sendBtnAnimVisible = true;
@@ -365,7 +374,10 @@ public class PrivateMsgActivity extends BaseActivity {
                 }
             });
             sendBtn.setOnLongClickListener(view -> {
-                if (!inputExpanded) {
+                //qookie 私信设置：长按发私信回到底部（README ⑥），默认开
+                boolean longPressBottom = SharedPreferencesUtil.getBoolean(
+                        SharedPreferencesUtil.QOOKIE_PM_LONG_PRESS_BOTTOM, true);
+                if (longPressBottom && !inputExpanded) {
                     scrollToBottomAndClear();
                     MsgUtil.showMsg("已回到最新消息");
                     return true;
@@ -487,8 +499,26 @@ public class PrivateMsgActivity extends BaseActivity {
                         public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                             super.onScrolled(recyclerView, dx, dy);
                             //README §6：滚动时收起全部展开内容（不影响已输入内容），
-                            //发私信弓形键/输入区随滚动隐藏；任一方向、任意幅度纵向滚动都触发。
-                            if (dy != 0) onUserScrolling();
+                            //发私信弓形键/输入区随滚动隐藏。累计滚动距离达到阈值才触发隐藏，
+                            //避免表冠/触摸轻微滚动过于灵敏；停滚后阈值累积清零。
+                            if (dy != 0) {
+                                if (scrollHideThresholdPx < 0) {
+                                    int thresholdDp = SharedPreferencesUtil.getInt(
+                                            SharedPreferencesUtil.QOOKIE_PM_HIDE_THRESHOLD_DP,
+                                            SCROLL_HIDE_THRESHOLD_DP_DEFAULT);
+                                    if (thresholdDp < 1) thresholdDp = SCROLL_HIDE_THRESHOLD_DP_DEFAULT;
+                                    scrollHideThresholdPx = Math.round(thresholdDp
+                                            * getResources().getDisplayMetrics().density);
+                                }
+                                scrollHideAccumPx += Math.abs(dy);
+                                if (scrollHideAccumPx >= scrollHideThresholdPx) {
+                                    onUserScrolling();
+                                    scrollHideAccumPx = 0f;
+                                }
+                                //表冠滚动只产生 onScrolled、不一定走 SCROLL_STATE_IDLE，
+                                //因此每次滚动都调度 debounce 恢复，停滚 250ms 即重现。
+                                scheduleRestoreOnIdle();
+                            }
                         }
                     });
 

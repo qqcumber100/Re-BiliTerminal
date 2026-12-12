@@ -96,12 +96,15 @@
                 android:weightSum="3">
 
                 <!-- 图纸线稿图标：相框+太阳+山 / 笑脸 / ↵ 折线，严格按 py 图纸 gen_dm_keyboard() -->
+                <!-- 左右外边缘与下方输入框(msg_input_et 左缘)/更多按钮(more_btn 右缘)对齐：
+                     外侧 margin 归零，仅按钮之间保留 6dp 间隔（各让 3dp），三等分等宽。 -->
                 <ImageButton
                     android:id="@+id/pic_new_btn"
                     android:layout_width="0dp"
                     android:layout_height="36dp"
                     android:layout_weight="1"
-                    android:layout_marginHorizontal="5dp"
+                    android:layout_marginStart="0dp"
+                    android:layout_marginEnd="3dp"
                     android:background="@drawable/background_privatemsg_aux"
                     android:contentDescription="图片"
                     android:src="@drawable/icon_pm_image_line" />
@@ -111,7 +114,8 @@
                     android:layout_width="0dp"
                     android:layout_height="36dp"
                     android:layout_weight="1"
-                    android:layout_marginHorizontal="5dp"
+                    android:layout_marginStart="3dp"
+                    android:layout_marginEnd="3dp"
                     android:background="@drawable/background_privatemsg_aux"
                     android:contentDescription="表情"
                     android:src="@drawable/icon_pm_emote_line" />
@@ -121,7 +125,8 @@
                     android:layout_width="0dp"
                     android:layout_height="36dp"
                     android:layout_weight="1"
-                    android:layout_marginHorizontal="5dp"
+                    android:layout_marginStart="3dp"
+                    android:layout_marginEnd="0dp"
                     android:background="@drawable/background_privatemsg_aux"
                     android:contentDescription="换行"
                     android:src="@drawable/icon_pm_newline_line" />

@@ -10,6 +10,7 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.util.Pair;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -40,6 +41,7 @@ import com.RobinNotBad.BiliClient.activity.video.TimelineActivity;
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity;
 import com.RobinNotBad.BiliClient.adapter.MenuGridAdapter;
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView;
+import com.RobinNotBad.BiliClient.ui.widget.WheelMenuView;
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager;
 import com.RobinNotBad.BiliClient.util.AdaptiveDialog;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
@@ -66,6 +68,11 @@ public class MenuActivity extends BaseActivity {
     private MenuGridAdapter menuGridAdapter;
     /** 根菜单双击返回：第一次提示，2 秒内第二次才退出（兼容手表右滑模拟返回键） */
     private long lastBackPressedAt;
+    /** qookie 环形菜单当前页（>8 项时分页，翻页键固定在正上/正下） */
+    private int wheelPage = 0;
+    private WheelMenuView wheelMenu;
+    private List<String> wheelKeys;
+    private static final int WHEEL_PAGE_SIZE = 8;
 
     /**
      * 动态/消息未读数由启动后的后台任务写入 SharedPreferences。
@@ -160,6 +167,18 @@ public class MenuActivity extends BaseActivity {
 
         btnList.add("exit"); //如果你希望用户手动把退出按钮排到第一个（
 
+        //qookie 主题：主菜单用图纸轮盘式/扇叶式环形菜单，呼出后遮盖页面内容（README ①）。
+        boolean qookieOn = SharedPreferencesUtil.getBoolean(
+                SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false);
+        boolean hideContent = SharedPreferencesUtil.getBoolean(
+                SharedPreferencesUtil.QOOKIE_MENU_HIDE_CONTENT, true);
+        if (qookieOn) {
+            setupWheelMenu(btnList, hideContent);
+            refreshBadges();
+            checkUpdateLogOnEnter();
+            return;
+        }
+
         LinearLayout layout = findViewById(R.id.menu_layout);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 
@@ -252,7 +271,13 @@ public class MenuActivity extends BaseActivity {
         //把 onCreate 期间可能刚刚返回的未读数补到菜单上（旧版按钮/新版徽章都走这里）
         refreshBadges();
 
-        //首次安装/升级到新版本后，首次进入主菜单时自动打开当前版本的更新日志
+        checkUpdateLogOnEnter();
+
+        Log.e("debug", "MenuActivity onCreate in: " + (System.currentTimeMillis() - time));
+    }
+
+    /** 首次安装/升级后首次进主菜单自动打开当前版本更新日志。 */
+    private void checkUpdateLogOnEnter() {
         String lastVersion = SharedPreferencesUtil.getString(SharedPreferencesUtil.last_version, "");
         if (!BuildConfig.VERSION_NAME.equals(lastVersion)) {
             SharedPreferencesUtil.putString(SharedPreferencesUtil.last_version, BuildConfig.VERSION_NAME);
@@ -263,8 +288,6 @@ public class MenuActivity extends BaseActivity {
                 startActivity(logIntent);
             }
         }
-
-        Log.e("debug", "MenuActivity onCreate in: " + (System.currentTimeMillis() - time));
     }
 
     @Override
@@ -305,6 +328,77 @@ public class MenuActivity extends BaseActivity {
             if (messageNum > 0) messageBtnText = messageBtnText + " (" + messageNum + ")";
             messageButton.setText(messageBtnText);
         }
+    }
+
+    /**
+     * qookie 环形菜单：把原菜单视图隐藏，铺上图纸轮盘覆盖层。
+     * 菜单项 >8 时分页，翻页键固定在正下方（index4）；qookie 设置可切轮盘/扇叶、单击/双击。
+     */
+    private void setupWheelMenu(List<String> keys, boolean hideContent) {
+        wheelKeys = new ArrayList<>(keys);
+        //隐藏原菜单全部内容，只留环形菜单覆盖层（README：呼出后隐藏页面内容，可开关）
+        View top = findViewById(R.id.top);
+        View grid = findViewById(R.id.menu_grid);
+        View scroll = findViewById(R.id.menu_scroll);
+        if (hideContent) {
+            if (top != null) top.setVisibility(View.GONE);
+            if (grid != null) grid.setVisibility(View.GONE);
+            if (scroll != null) scroll.setVisibility(View.GONE);
+        }
+
+        ViewGroup root = findViewById(android.R.id.content);
+        View overlay = LayoutInflater.from(this).inflate(R.layout.activity_menu_wheel, root, false);
+        if (!hideContent) {
+            //呼出时保留底层内容可见：覆盖层透明（README §① hideContent 可关闭）
+            overlay.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        }
+        root.addView(overlay);
+        wheelMenu = overlay.findViewById(R.id.wheel_menu);
+        int style = SharedPreferencesUtil.getInt(SharedPreferencesUtil.QOOKIE_MENU_STYLE, 0);
+        wheelMenu.setStyle(style == 1 ? WheelMenuView.STYLE_FAN : WheelMenuView.STYLE_WHEEL);
+        wheelMenu.setDoubleTap(SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.QOOKIE_MENU_DOUBLE_TAP, false));
+        wheelMenu.setListener(new WheelMenuView.Listener() {
+            @Override public void onItemClick(String key) {
+                if ("__next".equals(key)) { wheelPage++; bindWheelPage(); return; }
+                if ("__prev".equals(key)) { wheelPage--; bindWheelPage(); return; }
+                killAndJump(key);
+            }
+            @Override public void onCancel() { finish(); }
+        });
+        bindWheelPage();
+    }
+
+    /** 把当前页的菜单键喂给环形菜单（含分页翻页键）。 */
+    private void bindWheelPage() {
+        if (wheelMenu == null || wheelKeys == null) return;
+        int total = wheelKeys.size();
+        int pages = Math.max(1, (int) Math.ceil(total / (float) (WHEEL_PAGE_SIZE - 1)));
+        if (pages == 1) {
+            java.util.List<WheelMenuView.WheelItem> items = new ArrayList<>();
+            for (String k : wheelKeys) items.add(new WheelMenuView.WheelItem(k, wheelLabel(k)));
+            wheelMenu.setItems(items);
+            return;
+        }
+        if (wheelPage < 0) wheelPage = 0;
+        if (wheelPage >= pages) wheelPage = pages - 1;
+        int perPage = WHEEL_PAGE_SIZE - 1; // 留 1 个翻页槽（index4 正下）
+        int start = wheelPage * perPage;
+        java.util.List<WheelMenuView.WheelItem> items = new ArrayList<>();
+        for (int i = 0; i < perPage; i++) {
+            int idx = start + i;
+            if (idx < total) items.add(new WheelMenuView.WheelItem(wheelKeys.get(idx), wheelLabel(wheelKeys.get(idx))));
+        }
+        //翻页键插入 index4（正下方），不足则用空占位保持相位
+        String pager = wheelPage < pages - 1 ? "__next" : "__prev";
+        while (items.size() < 4) items.add(new WheelMenuView.WheelItem("", ""));
+        items.add(4, new WheelMenuView.WheelItem(pager, wheelPage < pages - 1 ? "下一页" : "上一页"));
+        wheelMenu.setItems(items);
+    }
+
+    private String wheelLabel(String key) {
+        if ("exit".equals(key)) return "退出";
+        if ("login".equals(key)) return "登录";
+        return Objects.requireNonNull(btnNames.get(key)).first;
     }
 
     @Override
