@@ -886,6 +886,38 @@ public class QookieHudViewTest {
         assertTrue("应至少有一个展开槽位可见", visible > 0);
     }
 
+    @Test
+    public void moreSlotsSameSizeAsOrbitButtons() throws Exception {
+        QookieHudView hud = new QookieHudView(ApplicationProvider.getApplicationContext());
+        int spec = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
+        hud.measure(spec, spec);
+        hud.layout(0, 0, 480, 480);
+        hud.setMoreOpened(true);
+
+        java.lang.reflect.Field btnRField = findField(QookieHudView.class, "btnR");
+        btnRField.setAccessible(true);
+        int btnR = (Integer) btnRField.get(hud);
+
+        java.lang.reflect.Field slotsField = findField(QookieHudView.class, "moreSlots");
+        slotsField.setAccessible(true);
+        ImageButton[] slots = (ImageButton[]) slotsField.get(hud);
+        java.lang.reflect.Field orbitField = findField(QookieHudView.class, "orbitButtons");
+        orbitField.setAccessible(true);
+        ImageButton[] orbit = (ImageButton[]) orbitField.get(hud);
+
+        ImageButton ref = null;
+        for (ImageButton b : orbit) if (b != null) { ref = b; break; }
+        assertNotNull("应有圆周按钮作为尺寸基准", ref);
+        for (ImageButton slot : slots) {
+            if (slot.getVisibility() == View.GONE) continue;
+            // 展开槽宽度必须与圆周按钮一致（都是 btnR*2），且 padding 一致（dp(6)）
+            assertEquals("更多槽宽度应与圆周按钮同尺寸", ref.getWidth(), slot.getWidth());
+            assertEquals("更多槽高度应与圆周按钮同尺寸", ref.getHeight(), slot.getHeight());
+            assertEquals("更多槽 padding 应与圆周按钮一致", ref.getPaddingLeft(), slot.getPaddingLeft());
+        }
+        assertTrue("btnR 应大于 0", btnR > 0);
+    }
+
     private static java.lang.reflect.Field findField(Class<?> c, String name) {
         for (Class<?> k = c; k != null; k = k.getSuperclass()) {
             try { return k.getDeclaredField(name); } catch (NoSuchFieldException ignored) { }

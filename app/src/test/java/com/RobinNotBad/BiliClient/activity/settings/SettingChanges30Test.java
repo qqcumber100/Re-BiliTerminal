@@ -55,10 +55,10 @@ public class SettingChanges30Test {
         assertTrue("左下随心应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_PLUS_BOTTOM));
         assertTrue("右下随心应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_PLUS_RIGHT));
         assertTrue("锁定按钮应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_LOCK_ENABLE));
-        assertTrue("圆周顺序应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_BUTTON_ORDER));
+        assertFalse("圆周顺序卡片应删除", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_BUTTON_ORDER));
         assertTrue("胶囊操作应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_CAP_ACTION));
         assertTrue("透明度应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_BG_ALPHA));
-        assertTrue("按钮对照表入口应迁入", hasName(s, "按钮名称对照表"));
+        assertFalse("按钮对照表入口应删除", hasName(s, "按钮名称对照表"));
         assertTrue("更多菜单设置入口应迁入", hasName(s, "更多菜单设置"));
     }
 

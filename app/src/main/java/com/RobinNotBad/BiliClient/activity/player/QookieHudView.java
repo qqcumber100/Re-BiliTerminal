@@ -1026,13 +1026,13 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
             //此前 30*scale 偏小+背景滤镜问题导致"就剩一个小点"
             placeOnOrbit(btn, buttonAngles[i], d, d);
         }
-        // 以竖向触控矩形计算间隙。既要避开 ±38° 固定键，也要避开相邻的滚动槽。
-        int gap = (int) (orbitR * (Math.sin(Math.toRadians(38)) - Math.sin(Math.toRadians(18))));
-        int slotRadius = Math.max(1, Math.min(gap - btnR, (int) (orbitR * 0.14f)));
+        // 「更多」展开槽：按用户要求与圆周按钮同尺寸（半径 btnR），图标内边距也一致。
+        // 圆周按钮尺寸是 btnR*2=DBTN*2*scale，内边距 dp(6)；此前这里用 orbitR*0.14 + pad=slotRadius/3
+        // 导致展开按钮比旁边圆周按钮明显小一圈，故统一对齐到圆周按钮。
+        int slotRadius = btnR;
         for (int i = 0; i < MORE_SLOT_COUNT; i++) {
             ImageButton slot = moreSlots[i];
-            int pad = slotRadius / 3;
-            slot.setPadding(pad, pad, pad, pad);
+            slot.setPadding(dp(6), dp(6), dp(6), dp(6));
             placeOnOrbit(slot, slotAngles[i], slotRadius * 2, slotRadius * 2);
         }
         // 展开区滚动覆盖层：覆盖整段展开弧(-38°~38° 及轨道内外缘)的外接矩形。

@@ -109,6 +109,11 @@ public class SharedPreferencesUtil {
      * 前置条件：设备被识别为圆屏，或已打开「圆屏适配」；不满足时开关会被回滚。
      */
     public static final String PLAYER_QOOKIE_GLOBAL_ENABLE = "player_qookie_global_enable";
+    /**
+     * 圆屏用户首次询问是否启用 qookie 主题的弹窗是否已展示过（弹一次后不再弹）。
+     * 触发条件：开启圆屏适配(KEY_ROUND_ENABLED) 或设备被自动识别为圆屏，且 qookie 主题未开。
+     */
+    public static final String QOOKIE_ROUND_PROMPT_SHOWN = "qookie_round_prompt_shown";
     // ---- qookie 环形菜单（图纸 gen_wheel 轮盘式 / gen_fan 扇叶式）----
     /** 主菜单是否使用 qookie 环形菜单：0=轮盘式(gen_wheel)，1=扇叶式(gen_fan)。仅 qookie 主题开启时生效 */
     public static final String QOOKIE_MENU_STYLE = "qookie_menu_style";
