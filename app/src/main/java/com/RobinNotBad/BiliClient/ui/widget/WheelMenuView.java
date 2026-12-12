@@ -130,17 +130,17 @@ public class WheelMenuView extends View {
         setBackgroundColor(android.graphics.Color.TRANSPARENT);
         buttonBg = ContextCompat.getDrawable(getContext(), R.drawable.background_menu_button);
 
-        int primary = 0xFFE0E0E0;
-        try {
-            com.RobinNotBad.BiliClient.ui.theme.ThemeManager.getPrimary();
-        } catch (Throwable ignored) { }
+        //原版轮盘的弧线与外环是固定白色(0xFFE0E0E0)，刻意不跟随主题强调色：
+        //此前这里空调 ThemeManager.getPrimary() 又把返回值丢掉，注释却写"复用系统主题颜色"，
+        //既误导又把无关注释放进单测环境，故直接删掉该调用。
+        int mono = 0xFFE0E0E0; // 原版白：弧线/外环/分隔线统一用它
         main.setStyle(Paint.Style.STROKE);
-        main.setColor(primary);
+        main.setColor(mono);
         main.setStrokeWidth(2.2f);
         main.setStrokeCap(Paint.Cap.ROUND);
         main.setStrokeJoin(Paint.Join.ROUND);
         light.setStyle(Paint.Style.STROKE);
-        light.setColor(primary);
+        light.setColor(mono);
         light.setAlpha(140);
         light.setStrokeWidth(1.5f);
         light.setStrokeCap(Paint.Cap.ROUND);
