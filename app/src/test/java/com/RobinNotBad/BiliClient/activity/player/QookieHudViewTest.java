@@ -864,64 +864,48 @@ public class QookieHudViewTest {
     }
 
     @Test
-    public void edgeMoreSlotsNeverAutoHide() throws Exception {
-        QookieHudView hud = new QookieHudView(ApplicationProvider.getApplicationContext());
-        int spec = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
-        hud.measure(spec, spec);
-        hud.layout(0, 0, 480, 480);
-        hud.setMoreOpened(true); // 触发 refreshMoreSlots
+    public void moreSlotsMatch149SlidingFadeLayout() throws Exception {
+        // 恢复 1.4.9（测32）：5 槽、角度 {-38,-17,4,25,46}、步进 21°、可见边缘 30°、渐隐淡出。
+        Field angles = QookieHudView.class.getDeclaredField("MORE_SLOT_ANGLES");
+        angles.setAccessible(true);
+        int[] ang = (int[]) angles.get(null);
+        int[] expected = {-38, -17, 4, 25, 46};
+        assertEquals("1.4.9 应有 5 个槽位角度", expected.length, ang.length);
+        for (int k = 0; k < expected.length; k++) assertEquals(expected[k], ang[k]);
+        Field step = QookieHudView.class.getDeclaredField("SLOT_STEP_DEG");
+        step.setAccessible(true);
+        assertEquals(21f, step.getFloat(null), 0.001f);
+        Field edge = QookieHudView.class.getDeclaredField("SLOT_VISIBLE_EDGE");
+        edge.setAccessible(true);
+        assertEquals(30f, edge.getFloat(null), 0.001f);
 
-        java.lang.reflect.Field slotsField = findField(QookieHudView.class, "moreSlots");
-        slotsField.setAccessible(true);
-        ImageButton[] slots = (ImageButton[]) slotsField.get(hud);
-        int visible = 0;
-        for (ImageButton slot : slots) {
-            if (slot.getVisibility() != View.GONE) {
-                assertEquals("展开槽位不应被设为 INVISIBLE（自动隐藏）", View.VISIBLE, slot.getVisibility());
-                //测42：一次只显示 2 个，且完全实心、不渐隐
-                assertEquals("可见展开按钮必须完全不透明（不渐隐）", 1f, slot.getAlpha(), 0.001f);
-                visible++;
-            }
-        }
-        assertTrue("应正好显示 2 个展开按钮", visible == 2);
-    }
-
-    @Test
-    public void expandShowsExactlyTwoFixedOpaqueButtons() throws Exception {
         QookieHudView hud = new QookieHudView(ApplicationProvider.getApplicationContext());
         int spec = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
         hud.measure(spec, spec);
         hud.layout(0, 0, 480, 480);
         hud.setMoreOpened(true);
 
-        Field angles = QookieHudView.class.getDeclaredField("MORE_SLOT_ANGLES");
-        angles.setAccessible(true);
-        int[]Ang = (int[]) angles.get(null);
-        assertEquals("只应有 2 个固定槽位", 2, Ang.length);
-        int gapDeg = Ang[1] - Ang[0];
-        assertTrue("两按钮之间应留角度间隔（不重叠）", gapDeg >= 20);
-
-        // 角度固定：滚动后槽位角度不变、按钮仍 2 个且保持不透明
-        java.lang.reflect.Method setOffset = QookieHudView.class.getDeclaredMethod("setScrollOffset", float.class);
-        setOffset.setAccessible(true);
-        setOffset.invoke(hud, 3.4f);
-        Field slotAnglesF = QookieHudView.class.getDeclaredField("slotAngles");
-        slotAnglesF.setAccessible(true);
-        float[] sa = (float[]) slotAnglesF.get(hud);
-        assertEquals("左槽角度固定", (float) Ang[0], sa[0], 0.001f);
-        assertEquals("右槽角度固定", (float) Ang[1], sa[1], 0.001f);
-
         java.lang.reflect.Field slotsField = findField(QookieHudView.class, "moreSlots");
         slotsField.setAccessible(true);
         ImageButton[] slots = (ImageButton[]) slotsField.get(hud);
-        int visible = 0;
-        for (ImageButton s : slots) {
-            if (s.getVisibility() != View.GONE) {
-                assertEquals(1f, s.getAlpha(), 0.001f);
-                visible++;
-            }
-        }
-        assertEquals("滚动后仍只显示 2 个不透明按钮", 2, visible);
+        assertEquals("1.4.9 应有 5 个槽位", 5, slots.length);
+        // 中间槽(0°)应完全不透明；1.4.9 边缘槽会随角度渐隐（这是与测42/测43 方案的区别）
+        java.lang.reflect.Field saF = QookieHudView.class.getDeclaredField("slotAngles");
+        saF.setAccessible(true);
+        float[] sa = (float[]) saF.get(hud);
+        float midBefore = sa[2]; // 拷贝标量，避免与滚动后同一数组引用混淆
+        assertEquals("初始中间槽角度应为 4°", 4f, midBefore, 0.001f);
+        assertEquals("初始中间槽应不透明", 1f, slots[2].getAlpha(), 0.001f);
+
+        // 角度随滚动滑动（非固定）：直接设滚动量再刷新，绕过上限钳制
+        Field scrollF = QookieHudView.class.getDeclaredField("moreScroll");
+        scrollF.setAccessible(true);
+        scrollF.setFloat(hud, 0.5f);
+        java.lang.reflect.Method refresh = QookieHudView.class.getDeclaredMethod("refreshMoreSlots");
+        refresh.setAccessible(true);
+        refresh.invoke(hud);
+        float[] sa2 = (float[]) saF.get(hud);
+        assertTrue("滚动后角度应滑动", Math.abs(sa2[2] - midBefore) > 1f);
     }
 
     @Test
