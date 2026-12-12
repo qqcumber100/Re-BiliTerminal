@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.widget;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.view.MotionEvent;
@@ -160,5 +161,62 @@ public class WheelMenuViewTest {
         v.setBadge("dynamic", 5); // key 不存在也不应崩
         v.invalidate();
         assertTrue(true);
+    }
+
+    // —— 右滑关闭菜单：全屏 View 自己识别右滑手势触发 onCancel（MenuActivity 里是 finish）——
+    private static WheelMenuView viewWithCancel(int size, final int[] cancelled) {
+        WheelMenuView v = new WheelMenuView(org.robolectric.RuntimeEnvironment.getApplication());
+        v.layout(0, 0, size, size);
+        List<WheelMenuView.WheelItem> items = new ArrayList<>();
+        for (int i = 0; i < 8; i++) items.add(new WheelMenuView.WheelItem("k" + i, "按钮" + i, 0));
+        v.setItems(items);
+        v.setListener(new WheelMenuView.Listener() {
+            @Override public void onItemClick(String key) { }
+            @Override public void onCancel() { cancelled[0]++; }
+        });
+        return v;
+    }
+
+    @Test
+    public void swipeRightClosesMenu() {
+        int[] cancelled = {0};
+        WheelMenuView v = viewWithCancel(440, cancelled);
+        //宽度 440 → 阈值 88px；右滑 150px 且纵向不动，应判定为右滑关闭
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 100, 220, 0));
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 100, MotionEvent.ACTION_MOVE, 250, 220, 0));
+        assertTrue("右滑过程应进入关闭判定", v.isSwipeDismissing());
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 150, MotionEvent.ACTION_UP, 250, 220, 0));
+        assertEquals("右滑抬起应触发关闭(onCancel)", 1, cancelled[0]);
+    }
+
+    @Test
+    public void verticalDragDoesNotDismissMenu() {
+        int[] cancelled = {0};
+        WheelMenuView v = viewWithCancel(440, cancelled);
+        //纵向滑动（dy 远大于 dx）不得误判为右滑关闭
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 220, 100, 0));
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 100, MotionEvent.ACTION_MOVE, 230, 300, 0));
+        assertFalse("纵向滑动不应判定为右滑", v.isSwipeDismissing());
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 150, MotionEvent.ACTION_UP, 230, 300, 0));
+        assertEquals("纵向滑动不应关闭菜单", 0, cancelled[0]);
+    }
+
+    @Test
+    public void shortDragBelowThresholdDoesNotDismiss() {
+        int[] cancelled = {0};
+        WheelMenuView v = viewWithCancel(440, cancelled);
+        //未达阈值的短距离移动当作普通点击/悬停，不得关闭
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 220, 220, 0));
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 100, MotionEvent.ACTION_MOVE, 250, 220, 0)); // dx=30<88
+        assertFalse("未达阈值的横移不判定右滑", v.isSwipeDismissing());
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 150, MotionEvent.ACTION_UP, 250, 220, 0));
+        //圆心是取消键：短按圆心本就会 onCancel，这里只断言"不是因为右滑"
+        //用非取消键起点重测以排除干扰
+        int[] cancelled2 = {0};
+        WheelMenuView v2 = viewWithCancel(440, cancelled2);
+        v2.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 100, 100, 0));
+        v2.dispatchTouchEvent(MotionEvent.obtain(0, 100, MotionEvent.ACTION_MOVE, 130, 100, 0));
+        v2.dispatchTouchEvent(MotionEvent.obtain(0, 150, MotionEvent.ACTION_UP, 130, 100, 0));
+        assertEquals("短距离移动不触发右滑关闭", 0, cancelled2[0]);
     }
 }

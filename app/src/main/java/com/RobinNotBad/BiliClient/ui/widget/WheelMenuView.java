@@ -57,6 +57,8 @@ public class WheelMenuView extends View {
 
     /** 长按判定阈值：按下超过该时长仍未抬起即进入"悬停浏览"态，不触发跳转。 */
     private static final long LONG_PRESS_MS = 350;
+    /** 右滑关闭：横向位移需明显大于纵向（1.2 倍）才算右滑，避免纵向/斜向手势误关菜单。 */
+    private static final float SWIPE_DOMINANCE = 1.2f;
 
     /**
      * 菜单放大系数：图纸按钮环外缘 111+38=149，设计域半径 220，原占比仅 68%，边缘留白过多。
@@ -103,6 +105,12 @@ public class WheelMenuView extends View {
     // qookie 按压反馈：当前实际按住的按钮/取消键（抬起或取消时清除）
     private int pressedIndex = -1;
     private boolean pressedCancel = false;
+
+    // —— 右滑关闭菜单 ——
+    // 本 View 铺满全屏且 onTouchEvent 全返回 true（吞掉所有触摸），
+    // 系统窗口级 windowSwipeToDismiss 收不到事件；因此必须自己识别右滑手势并关闭菜单。
+    private float swipeStartX = -1f, swipeStartY = -1f;
+    private boolean swipeDismissing = false;
 
     private final Paint main = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -180,6 +188,8 @@ public class WheelMenuView extends View {
     public int getPressedIndex() { return pressedIndex; }
     /** 当前是否按压在中心取消键上（供测试断言）。 */
     public boolean isPressedCancel() { return pressedCancel; }
+    /** 当前是否已判定为右滑关闭手势（供测试断言）。 */
+    public boolean isSwipeDismissing() { return swipeDismissing; }
 
     /** 设计域→像素的等比缩放与圆心（取较短边居中，含菜单放大系数）。 */
     private float scale() { return Math.min(getWidth(), getHeight()) / DESIGN * MENU_SCALE_BOOST; }
@@ -293,6 +303,7 @@ public class WheelMenuView extends View {
         selectedLabel = "";
         pressedIndex = -1;
         pressedCancel = false;
+        swipeDismissing = false;
     }
 
     @Override
@@ -301,6 +312,8 @@ public class WheelMenuView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 resetTouch();
+                swipeStartX = px;
+                swipeStartY = py;
                 int hit = hitTest(px, py);
                 downIndex = hit >= 0 ? hit : -1;
                 downOnCancel = (hit == -2);
@@ -317,6 +330,26 @@ public class WheelMenuView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
+                //右滑关闭：本 View 全屏吞事件，系统 windowSwipeToDismiss 收不到，
+                //必须自己识别。横向右移超过阈值且明显大于纵向位移才算右滑，
+                //避免与"长按悬停浏览"和"圆周按钮点击"冲突。
+                if (swipeStartX >= 0f) {
+                    float dx = px - swipeStartX;
+                    float dy = py - swipeStartY;
+                    if (dx > swipeThreshold() && dx > Math.abs(dy) * SWIPE_DOMINANCE) {
+                        if (!swipeDismissing) {
+                            swipeDismissing = true;
+                            //右滑一旦成立，清掉按压反馈与悬停，避免误显示按钮名
+                            pressedIndex = -1;
+                            pressedCancel = false;
+                            hoverIndex = -1;
+                            cancelHover = false;
+                            selectedLabel = "";
+                        }
+                        invalidate();
+                        return true;
+                    }
+                }
                 long held = e.getEventTime() - downTime;
                 int hit = hitTest(px, py);
                 if (held >= LONG_PRESS_MS) longPressMode = true;
@@ -338,12 +371,18 @@ public class WheelMenuView extends View {
                 long held = e.getEventTime() - downTime;
                 if (held >= LONG_PRESS_MS) longPressMode = true;
                 int hit = hitTest(px, py);
+                boolean wasSwipe = swipeDismissing;
                 boolean wasLongPress = longPressMode;
                 boolean wasMoved = movedOffDown || (downIndex >= 0 && hit != downIndex);
                 int wasDownIndex = downIndex;
                 boolean wasDownCancel = downOnCancel;
                 resetTouch();
                 invalidate();
+                //右滑优先：一旦判定为右滑关闭，触发 onCancel（MenuActivity 里是 finish）且不跳转
+                if (wasSwipe) {
+                    if (listener != null) listener.onCancel();
+                    return true;
+                }
                 // 长按态一律不跳转（含长按后抬起、长按拖动）
                 if (wasLongPress) return true;
                 // 只有"按下与抬起都在同一按钮、且未进入长按"才算点击 → 跳转
@@ -361,6 +400,11 @@ public class WheelMenuView extends View {
             default:
                 return true;
         }
+    }
+
+    /** 右滑关闭的横向位移阈值：视图宽度的 20%（与短视频页右滑返回同一口径），最小值 48px。 */
+    private float swipeThreshold() {
+        return Math.max(48f, getWidth() * 0.2f);
     }
 
     /** 中心取消键处当前显示的按钮名称（悬停反馈，供测试断言）。 */

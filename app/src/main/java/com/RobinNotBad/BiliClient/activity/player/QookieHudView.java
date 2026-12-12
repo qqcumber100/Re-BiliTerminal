@@ -778,7 +778,9 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
 
     private void applyButtonVisual(ImageButton b, int action) {
         if (b == null) return;
-        int foreground = ThemeManager.getOnSurface();
+        //普通按钮图标用主题色（用户反馈：上游把图标改成 onSurface 白色，丢了 qookie 主题色）。
+        //播放键与开关开启态是"主题色实底 + onPrimary 图标"，走下面独立分支，不受此影响。
+        int foreground = ThemeManager.getPrimary();
         int muted = ColorUtils.setAlphaComponent(foreground, 128);
         if (b == btnLock) {
             b.setColorFilter(isLocked ? ThemeManager.getPrimary() : muted, PorterDuff.Mode.SRC_IN);
@@ -1003,12 +1005,13 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
             //此前 30*scale 偏小+背景滤镜问题导致"就剩一个小点"
             placeOnOrbit(btn, buttonAngles[i], d, d);
         }
-        // 以竖向触控矩形计算间隙。既要避开 ±38° 固定键，也要避开相邻的滚动槽。
-        int gap = (int) (orbitR * (Math.sin(Math.toRadians(38)) - Math.sin(Math.toRadians(18))));
-        int slotRadius = Math.max(1, Math.min(gap - btnR, (int) (orbitR * 0.14f)));
+        // 展开槽按钮半径：按相邻槽中心距的一半取，让相邻按钮刚好相切而不重叠。
+        // 上游曾用 orbitR*0.14 + pad=slotRadius/3，把按钮和图标双重挤小（用户反馈"更多展开后按钮变小"）。
+        // 相邻槽中心距 = 2*orbitR*sin(SLOT_STEP_DEG/2)，其一半即不重叠的最大半径。
+        int slotRadius = Math.max(1, (int) (orbitR * Math.sin(Math.toRadians(SLOT_STEP_DEG / 2f))));
+        int pad = Math.max(dp(2), slotRadius / 8); // 旧版 slotRadius/3 内边距过大，图标被挤小
         for (int i = 0; i < MORE_SLOT_COUNT; i++) {
             ImageButton slot = moreSlots[i];
-            int pad = slotRadius / 3;
             slot.setPadding(pad, pad, pad, pad);
             placeOnOrbit(slot, slotAngles[i], slotRadius * 2, slotRadius * 2);
         }
