@@ -368,12 +368,13 @@ public class MenuActivity extends BaseActivity {
      */
     private void setupWheelMenu(List<String> keys, boolean hideContent) {
         wheelKeys = new ArrayList<>(keys);
-        //隐藏原菜单全部内容，只留环形菜单覆盖层（README：呼出后隐藏页面内容，可开关）
+        //qookie 轮盘铺满全屏，顶部标题栏（页名+时钟）会与轮盘外圈重叠，不好看：qookie 下一律隐藏标题栏
         View top = findViewById(R.id.top);
+        if (top != null) top.setVisibility(View.GONE);
+        //隐藏原菜单内容（网格/列表）由开关控制：默认透明保留底层内容可见，可开关彻底隐藏
         View grid = findViewById(R.id.menu_grid);
         View scroll = findViewById(R.id.menu_scroll);
         if (hideContent) {
-            if (top != null) top.setVisibility(View.GONE);
             if (grid != null) grid.setVisibility(View.GONE);
             if (scroll != null) scroll.setVisibility(View.GONE);
         }
