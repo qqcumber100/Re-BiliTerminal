@@ -90,6 +90,8 @@ public class SharedPreferencesUtil {
     public static final String PLAYER_QOOKIE_CAP_ACTION = "player_qookie_cap_action";
     /** qookie 按钮背景透明度 0~100（默认 100） */
     public static final String PLAYER_QOOKIE_BG_ALPHA = "player_qookie_bg_alpha";
+    /** qookie 按钮图标颜色是否随主题色（默认开=主题色，关闭=白色） */
+    public static final String PLAYER_QOOKIE_ICON_FOLLOW_THEME = "player_qookie_icon_follow_theme";
     /**
      * qookie 圆周按钮显示顺序串（逗号分隔的按钮 id）。空/缺省=全部按钮按默认顺序显示。
      * 不写在串里的按钮隐藏（"不落下按钮"=缺省时包含全部）。见 QookieHudView.BUTTON_IDS。

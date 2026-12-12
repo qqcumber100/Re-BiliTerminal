@@ -15,6 +15,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Looper;
 import android.view.View;
@@ -32,6 +33,7 @@ import com.RobinNotBad.BiliClient.R;
 import com.RobinNotBad.BiliClient.ui.theme.ThemeManager;
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar;
 import com.RobinNotBad.BiliClient.ui.widget.TextClock;
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -815,6 +817,73 @@ public class QookieHudViewTest {
         assertEquals(Color.WHITE, bitmap.getPixel(x - 3, y));
         assertEquals(Color.WHITE, bitmap.getPixel(x + 3, y));
         assertEquals(ThemeManager.getPrimary(), bitmap.getPixel(x - 12, y));
+    }
+
+    @Test
+    public void iconColorFollowsThemeSwitch() throws Exception {
+        try (ActivityController<Activity> controller =
+                     Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = controller.get();
+            QookieHudView hud = new QookieHudView(activity);
+            activity.setContentView(hud);
+
+            java.lang.reflect.Field btnField = findField(QookieHudView.class, "btnVolAdd");
+            btnField.setAccessible(true);
+            ImageButton btn = (ImageButton) btnField.get(hud);
+            java.lang.reflect.Method apply = QookieHudView.class.getDeclaredMethod(
+                    "applyButtonVisual", ImageButton.class, int.class);
+            apply.setAccessible(true);
+
+            android.content.SharedPreferences prev = SharedPreferencesUtil.sharedPreferences;
+            android.content.SharedPreferences sp =
+                    activity.getSharedPreferences("qookie_icon_color_test", 0);
+            SharedPreferencesUtil.sharedPreferences = sp;
+            try {
+                ThemeManager.resetToDefault();
+                ThemeManager.setSeed(0xFF006B60);
+                int primary = ThemeManager.getPrimary();
+                int onSurface = ThemeManager.getOnSurface();
+                assertNotEquals("主题色与白色应可区分", primary, onSurface);
+
+                // 关闭开关 → 白色(onSurface)
+                sp.edit().putBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_ICON_FOLLOW_THEME, false).commit();
+                apply.invoke(hud, btn, -1);
+                assertEquals("关闭后图标应为白色", onSurface,
+                        shadowOf((PorterDuffColorFilter) btn.getColorFilter()).getColor());
+
+                // 开启开关 → 主题色(primary)
+                sp.edit().putBoolean(SharedPreferencesUtil.PLAYER_QOOKIE_ICON_FOLLOW_THEME, true).commit();
+                apply.invoke(hud, btn, -1);
+                assertEquals("开启后图标应随主题色", primary,
+                        shadowOf((PorterDuffColorFilter) btn.getColorFilter()).getColor());
+            } finally {
+                SharedPreferencesUtil.sharedPreferences = prev;
+                ThemeManager.resetToDefault();
+            }
+        }
+    }
+
+    @Test
+    public void edgeMoreSlotsNeverAutoHide() throws Exception {
+        QookieHudView hud = new QookieHudView(ApplicationProvider.getApplicationContext());
+        int spec = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
+        hud.measure(spec, spec);
+        hud.layout(0, 0, 480, 480);
+        hud.setMoreOpened(true); // 触发 refreshMoreSlots
+
+        java.lang.reflect.Field slotsField = findField(QookieHudView.class, "moreSlots");
+        slotsField.setAccessible(true);
+        ImageButton[] slots = (ImageButton[]) slotsField.get(hud);
+        int visible = 0;
+        for (ImageButton slot : slots) {
+            // 除功能项不足导致的 GONE 外，展开的槽位不应再因靠近边缘而 INVISIBLE
+            if (slot.getVisibility() != View.GONE) {
+                assertEquals("展开槽位不应被设为 INVISIBLE（自动隐藏）", View.VISIBLE, slot.getVisibility());
+                assertTrue("边缘槽位应保留最低可见度", slot.getAlpha() >= 0.34f);
+                visible++;
+            }
+        }
+        assertTrue("应至少有一个展开槽位可见", visible > 0);
     }
 
     private static java.lang.reflect.Field findField(Class<?> c, String name) {

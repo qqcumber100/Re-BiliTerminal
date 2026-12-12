@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.ui.theme.DesignTokens;
 import com.RobinNotBad.BiliClient.ui.theme.ThemeManager;
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar;
 import com.RobinNotBad.BiliClient.ui.widget.TextClock;
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.RobinNotBad.BiliClient.util.StringUtil;
 
 import java.util.ArrayList;
@@ -176,6 +177,8 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
     private static final int MORE_SLOT_COUNT = MORE_SLOT_ANGLES.length;
     private static final float SLOT_STEP_DEG = 17f;
     private static final float SLOT_VISIBLE_EDGE = 17f;
+    /** 边缘槽位最低可见度：靠近两侧时淡出但不隐藏（避免按钮"自动消失"）。 */
+    private static final float SLOT_EDGE_MIN_ALPHA = 0.35f;
     private ImageButton[] moreSlots;
     private final float[] slotAngles = new float[MORE_SLOT_COUNT];
     /** 槽位当前绑定的功能缓存：滚动逐帧只在「功能真的变了」时才重设图标/背景，
@@ -778,9 +781,11 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
 
     private void applyButtonVisual(ImageButton b, int action) {
         if (b == null) return;
-        //普通按钮图标用主题色（用户反馈：上游把图标改成 onSurface 白色，丢了 qookie 主题色）。
+        //图标颜色随主题色开关（用户要求）：开=主题色 getPrimary，关=白色 getOnSurface。
         //播放键与开关开启态是"主题色实底 + onPrimary 图标"，走下面独立分支，不受此影响。
-        int foreground = ThemeManager.getPrimary();
+        boolean followTheme = SharedPreferencesUtil.getBoolean(
+                SharedPreferencesUtil.PLAYER_QOOKIE_ICON_FOLLOW_THEME, true);
+        int foreground = followTheme ? ThemeManager.getPrimary() : ThemeManager.getOnSurface();
         int muted = ColorUtils.setAlphaComponent(foreground, 128);
         if (b == btnLock) {
             b.setColorFilter(isLocked ? ThemeManager.getPrimary() : muted, PorterDuff.Mode.SRC_IN);
@@ -966,10 +971,12 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
                     slotBoundIdx[i] = idx;
                     slotBoundAction[i] = ma;
                 }
-                // 滚动到固定按钮前退出命中区域，避免半透明槽位截获点击。
-                float alpha = Math.max(0f, Math.min(1f, SLOT_VISIBLE_EDGE + 1f - Math.abs(angle)));
+                // 边缘槽位淡出但不再自动隐藏（用户要求：按钮靠近两边不要消失）。
+                // 保留最低可见度 SLOT_EDGE_MIN_ALPHA，始终 VISIBLE，避免按钮滚到两侧就看不见。
+                float rawAlpha = Math.max(0f, Math.min(1f, SLOT_VISIBLE_EDGE + 1f - Math.abs(angle)));
+                float alpha = SLOT_EDGE_MIN_ALPHA + (1f - SLOT_EDGE_MIN_ALPHA) * rawAlpha;
                 b.setAlpha(alpha);
-                b.setVisibility(alpha <= 0.01f ? View.INVISIBLE : View.VISIBLE);
+                b.setVisibility(View.VISIBLE);
             } else {
                 b.setVisibility(View.GONE);
                 slotBoundIdx[i] = Integer.MIN_VALUE;
@@ -1005,13 +1012,12 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
             //此前 30*scale 偏小+背景滤镜问题导致"就剩一个小点"
             placeOnOrbit(btn, buttonAngles[i], d, d);
         }
-        // 展开槽按钮半径：按相邻槽中心距的一半取，让相邻按钮刚好相切而不重叠。
-        // 上游曾用 orbitR*0.14 + pad=slotRadius/3，把按钮和图标双重挤小（用户反馈"更多展开后按钮变小"）。
-        // 相邻槽中心距 = 2*orbitR*sin(SLOT_STEP_DEG/2)，其一半即不重叠的最大半径。
-        int slotRadius = Math.max(1, (int) (orbitR * Math.sin(Math.toRadians(SLOT_STEP_DEG / 2f))));
-        int pad = Math.max(dp(2), slotRadius / 8); // 旧版 slotRadius/3 内边距过大，图标被挤小
+        // 以竖向触控矩形计算间隙。既要避开 ±38° 固定键，也要避开相邻的滚动槽。
+        int gap = (int) (orbitR * (Math.sin(Math.toRadians(38)) - Math.sin(Math.toRadians(18))));
+        int slotRadius = Math.max(1, Math.min(gap - btnR, (int) (orbitR * 0.14f)));
         for (int i = 0; i < MORE_SLOT_COUNT; i++) {
             ImageButton slot = moreSlots[i];
+            int pad = slotRadius / 3;
             slot.setPadding(pad, pad, pad, pad);
             placeOnOrbit(slot, slotAngles[i], slotRadius * 2, slotRadius * 2);
         }
