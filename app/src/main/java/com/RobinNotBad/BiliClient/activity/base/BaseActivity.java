@@ -153,12 +153,7 @@ public class BaseActivity extends AppCompatActivity {
                 SharedPreferencesUtil.getBoolean(ScreenProfile.KEY_ROUND_ENABLED, false));
         roundUi = screenProfile.specialPagesRound;
 
-        if (screenProfile.roundUi && roundContentInset()) {
-            // 圆屏普通页面至少保留圆弧安全边距，同时尊重更大的用户设置值。
-            int safePaddingPercent = ScreenProfile.DEFAULT_ROUND_PADDING_PERCENT;
-            paddingH_percent = Math.max(paddingH_percent, safePaddingPercent);
-            paddingV_percent = Math.max(paddingV_percent, safePaddingPercent);
-        }
+        //圆屏内缩已删除（用户要求）：不再强制 15% 安全边距，只尊重用户手设的界面边距百分比。
 
         if (paddingH_percent != 0 || paddingV_percent != 0) {
             Logu.d("debug", "调整边距");

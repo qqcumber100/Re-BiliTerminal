@@ -506,6 +506,9 @@ public class MenuActivity extends BaseActivity {
 
     @Override
     public void onBackPressed() {
+        //qookie 主题下菜单完全禁用右滑/返回键退出：只能用菜单里的退出按钮（用户要求）。
+        if (SharedPreferencesUtil.getBoolean(
+                SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false)) return;
         //沿用「禁用返回键」开关：开启时返回仍然不退出，只能用菜单里的退出按钮
         if (SharedPreferencesUtil.getBoolean("back_disable", false)) return;
         long now = SystemClock.uptimeMillis();

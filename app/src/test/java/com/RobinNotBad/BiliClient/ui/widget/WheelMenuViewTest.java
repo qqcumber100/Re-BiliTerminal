@@ -82,12 +82,13 @@ public class WheelMenuViewTest {
         return v;
     }
 
-    /** 按钮 i 中心像素坐标（size=440 时 scale=1，圆心 220）。 */
+    /** 按钮 i 中心像素坐标（size=440、圆心 220、scale 含放大系数）。 */
     private static float[] btnXY(int i) {
         double a = Math.toRadians(WheelMenuView.START_ANGLE + i * WheelMenuView.STEP_ANGLE);
+        float s = 440f / WheelMenuView.DESIGN * WheelMenuView.MENU_SCALE_BOOST;
         return new float[]{
-                WheelMenuView.CENTER + (float) (WheelMenuView.BUTTON_RING * Math.cos(a)),
-                WheelMenuView.CENTER + (float) (WheelMenuView.BUTTON_RING * Math.sin(a))};
+                WheelMenuView.CENTER + (float) (WheelMenuView.BUTTON_RING * Math.cos(a)) * s,
+                WheelMenuView.CENTER + (float) (WheelMenuView.BUTTON_RING * Math.sin(a)) * s};
     }
 
     @Test

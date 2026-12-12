@@ -56,6 +56,12 @@ public class WheelMenuView extends View {
     /** 长按判定阈值：按下超过该时长仍未抬起即进入"悬停浏览"态，不触发跳转。 */
     private static final long LONG_PRESS_MS = 350;
 
+    /**
+     * 菜单放大系数：图纸按钮环外缘 111+38=149，设计域半径 220，原占比仅 68%，边缘留白过多。
+     * 放大到 1.25 倍使按钮环外缘占比 ≈85%，菜单更饱满；绘制与命中共用同一 scale，几何常量不变。
+     */
+    public static final float MENU_SCALE_BOOST = 1.25f;
+
     public static class WheelItem {
         public final String key;
         public final String label;
@@ -135,8 +141,8 @@ public class WheelMenuView extends View {
     public void setListener(Listener l) { this.listener = l; }
     public void setStyle(int s) { this.style = (s == STYLE_FAN) ? STYLE_FAN : STYLE_WHEEL; invalidate(); }
 
-    /** 设计域→像素的等比缩放与圆心（取较短边居中）。 */
-    private float scale() { return Math.min(getWidth(), getHeight()) / DESIGN; }
+    /** 设计域→像素的等比缩放与圆心（取较短边居中，含菜单放大系数）。 */
+    private float scale() { return Math.min(getWidth(), getHeight()) / DESIGN * MENU_SCALE_BOOST; }
     private float cx() { return getWidth() / 2f; }
     private float cy() { return getHeight() / 2f; }
 
