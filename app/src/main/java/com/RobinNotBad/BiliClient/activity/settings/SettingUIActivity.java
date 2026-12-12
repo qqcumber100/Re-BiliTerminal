@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.R;
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity;
 import com.RobinNotBad.BiliClient.ui.theme.ThemeManager;
 import com.RobinNotBad.BiliClient.ui.widget.WearEdgeCards;
+import com.RobinNotBad.BiliClient.util.RoundQookie;
 import com.RobinNotBad.BiliClient.util.AdaptiveDialog;
 import com.RobinNotBad.BiliClient.util.BackgroundManager;
 import com.RobinNotBad.BiliClient.util.CenterThreadPool;
@@ -26,6 +27,7 @@ import com.RobinNotBad.BiliClient.util.CrashTrace;
 import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
 import com.RobinNotBad.BiliClient.util.ScreenProfile;
+import com.RobinNotBad.BiliClient.util.UiPadding;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 
@@ -127,7 +129,7 @@ public class SettingUIActivity extends BaseActivity {
                     SharedPreferencesUtil.getInt(SharedPreferencesUtil.UI_ANIM_SCALE, 100)));
 
             View edgeSettings = findViewById(R.id.list_edge_motion_settings);
-            if (!WearEdgeCards.isSupported(this)) edgeSettings.setVisibility(View.GONE);
+            if (!WearEdgeCards.isSupported()) edgeSettings.setVisibility(View.GONE);
             SwitchMaterial edgeMotion = findViewById(R.id.switch_list_edge_motion);
             SeekBar edgeScale = findViewById(R.id.list_edge_scale_slider);
             SeekBar edgeFade = findViewById(R.id.list_edge_fade_slider);
@@ -141,6 +143,12 @@ public class SettingUIActivity extends BaseActivity {
                     R.string.list_edge_motion_fade, SharedPreferencesUtil.LIST_EDGE_FADE,
                     defaultEdgeFade, WearEdgeCards.MAX_FADE);
             edgeMotion.setChecked(SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.LIST_EDGE_MOTION, false));
+            String searchTitle = getIntent().getStringExtra(SettingSearchActivity.EXTRA_SCROLL_TITLE);
+            if (savedInstanceState == null && edgeSettings.getVisibility() == View.VISIBLE
+                    && searchTitle != null && searchTitle.startsWith(getString(R.string.list_edge_motion_title))) {
+                edgeMotion.post(() -> edgeMotion.requestRectangleOnScreen(
+                        new android.graphics.Rect(0, 0, edgeMotion.getWidth(), edgeMotion.getHeight()), true));
+            }
             edgeScale.setEnabled(edgeMotion.isChecked());
             edgeFade.setEnabled(edgeMotion.isChecked());
             edgeMotion.setOnCheckedChangeListener((button, enabled) -> {
@@ -201,16 +209,11 @@ public class SettingUIActivity extends BaseActivity {
             SwitchMaterial round = findViewById(R.id.switch_round);
             round.setChecked(SharedPreferencesUtil.getBoolean(ScreenProfile.KEY_ROUND_ENABLED, false));
             round.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                int padding = isChecked ? ScreenProfile.DEFAULT_ROUND_PADDING_PERCENT : 0;
-                SharedPreferencesUtil.getSharedPreferences().edit()
-                        .putBoolean(ScreenProfile.KEY_ROUND_ENABLED, isChecked)
-                        .putInt("paddingH_percent", padding)
-                        .putInt("paddingV_percent", padding)
-                        .apply();
-                uiPaddingH.setText(String.valueOf(padding));
-                uiPaddingV.setText(String.valueOf(padding));
+                UiPadding.switchRound(isChecked, uiPaddingH.getText().toString(), uiPaddingV.getText().toString());
+                uiPaddingH.setText(String.valueOf(SharedPreferencesUtil.getInt("paddingH_percent", 0)));
+                uiPaddingV.setText(String.valueOf(SharedPreferencesUtil.getInt("paddingV_percent", 0)));
                 updateRoundModeDesc(findViewById(R.id.switch_round_desc));
-                if (isChecked) MsgUtil.showMsg("界面边距已更改\n可以手动微调喵");
+                if (isChecked) RoundQookie.onRoundDetected(this);
             });
             //三态布局策略：点说明文字弹选择（复用现有说明位，不新增控件，避免与视觉体系改造抢布局文件）
             TextView roundDesc = findViewById(R.id.switch_round_desc);
@@ -423,11 +426,9 @@ public class SettingUIActivity extends BaseActivity {
                             .setTitle("恢复默认界面设置")
                             .setMessage("将重置边距、缩放、圆屏适配与主题配色等全部界面设置，确定吗？")
                             .setPositiveButton("恢复", (dialog, which) -> {
-                                SharedPreferencesUtil.putInt("paddingH_percent", 0);
-                                SharedPreferencesUtil.putInt("paddingV_percent", 0);
+                                UiPadding.reset();
                                 SharedPreferencesUtil.putFloat("dpi", 1.0f);
                                 SharedPreferencesUtil.putInt("density", -1);
-                                SharedPreferencesUtil.putBoolean(ScreenProfile.KEY_ROUND_ENABLED, false);
                                 SharedPreferencesUtil.putString(ScreenProfile.KEY_MODE, ScreenProfile.MODE_NAME_AUTO);
                                 updateRoundModeDesc(findViewById(R.id.switch_round_desc));
                                 uiScaleInput.setText("1.0");
@@ -513,10 +514,40 @@ public class SettingUIActivity extends BaseActivity {
                             ScreenProfile.modeToString(which));
                     updateRoundModeDesc(findViewById(R.id.switch_round_desc));
                     dialog.dismiss();
+                    RoundQookie.onRoundDetected(this);
                     MsgUtil.showMsg("已切换为" + items[which] + "\n返回页面即生效");
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    @Override
+    protected void onPause() {
+        // 返回上一页时，onDestroy 晚于上一页的 onStart。
+        if (uiPaddingH != null && uiPaddingV != null) savePadding();
+        super.onPause();
+    }
+
+    private void savePadding() {
+        if (!uiPaddingH.getText().toString().isEmpty()) {
+            try {
+                int paddingH = Integer.parseInt(uiPaddingH.getText().toString());
+                if (paddingH >= 0 && paddingH <= 30) SharedPreferencesUtil.putInt("paddingH_percent", paddingH);
+                Logu.i("paddingH", uiPaddingH.getText().toString());
+            } catch (NumberFormatException e) {
+                Logu.i("paddingH", "非法输入已忽略：" + uiPaddingH.getText().toString());
+            }
+        }
+
+        if (!uiPaddingV.getText().toString().isEmpty()) {
+            try {
+                int paddingV = Integer.parseInt(uiPaddingV.getText().toString());
+                if (paddingV >= 0 && paddingV <= 30) SharedPreferencesUtil.putInt("paddingV_percent", paddingV);
+                Logu.i("paddingV", uiPaddingV.getText().toString());
+            } catch (NumberFormatException e) {
+                Logu.i("paddingV", "非法输入已忽略：" + uiPaddingV.getText().toString());
+            }
+        }
     }
 
     private void save() {
@@ -535,25 +566,7 @@ public class SettingUIActivity extends BaseActivity {
             }
         }
 
-        if (!uiPaddingH.getText().toString().isEmpty()) {
-            try {
-                int paddingH = Integer.parseInt(uiPaddingH.getText().toString());
-                if (paddingH <= 30) SharedPreferencesUtil.putInt("paddingH_percent", paddingH);
-                Logu.i("paddingH", uiPaddingH.getText().toString());
-            } catch (NumberFormatException e) {
-                Logu.i("paddingH", "非法输入已忽略：" + uiPaddingH.getText().toString());
-            }
-        }
-
-        if (!uiPaddingV.getText().toString().isEmpty()) {
-            try {
-                int paddingV = Integer.parseInt(uiPaddingV.getText().toString());
-                if (paddingV <= 30) SharedPreferencesUtil.putInt("paddingV_percent", paddingV);
-                Logu.i("paddingV", uiPaddingV.getText().toString());
-            } catch (NumberFormatException e) {
-                Logu.i("paddingV", "非法输入已忽略：" + uiPaddingV.getText().toString());
-            }
-        }
+        savePadding();
 
         if (!density_input.getText().toString().isEmpty()) {
             try {
