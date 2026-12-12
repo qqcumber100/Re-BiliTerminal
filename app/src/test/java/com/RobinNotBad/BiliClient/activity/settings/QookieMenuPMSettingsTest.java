@@ -41,7 +41,8 @@ public class QookieMenuPMSettingsTest {
     public void menuStylePageHasAllSwitches() {
         List<SettingSection> s = SettingQookieMenuActivity.buildSections(ctx());
         assertTrue(hasId(s, SharedPreferencesUtil.QOOKIE_MENU_STYLE));
-        assertTrue(hasId(s, SharedPreferencesUtil.QOOKIE_MENU_DOUBLE_TAP));
+        //按钮顺序复用已有排序设置页
+        assertTrue(hasId(s, com.RobinNotBad.BiliClient.activity.settings.SortSettingActivity.class.getName()));
         assertTrue(hasId(s, SharedPreferencesUtil.QOOKIE_MENU_HIDE_CONTENT));
         assertTrue(hasId(s, SharedPreferencesUtil.QOOKIE_MENU_SENSITIVITY));
         assertEquals(24, SettingQookieMenuActivity.SENSITIVITY_DEFAULT);

@@ -188,8 +188,9 @@ public class MenuActivity extends BaseActivity {
         //qookie 主题：主菜单用图纸轮盘式/扇叶式环形菜单，呼出后遮盖页面内容（README ①）。
         boolean qookieOn = SharedPreferencesUtil.getBoolean(
                 SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false);
+        //背景默认透明：默认不隐藏底层页面内容（用户要求）
         boolean hideContent = SharedPreferencesUtil.getBoolean(
-                SharedPreferencesUtil.QOOKIE_MENU_HIDE_CONTENT, true);
+                SharedPreferencesUtil.QOOKIE_MENU_HIDE_CONTENT, false);
         if (qookieOn) {
             setupWheelMenu(btnList, hideContent);
             refreshBadges();
@@ -387,7 +388,6 @@ public class MenuActivity extends BaseActivity {
         wheelMenu = overlay.findViewById(R.id.wheel_menu);
         int style = SharedPreferencesUtil.getInt(SharedPreferencesUtil.QOOKIE_MENU_STYLE, 0);
         wheelMenu.setStyle(style == 1 ? WheelMenuView.STYLE_FAN : WheelMenuView.STYLE_WHEEL);
-        wheelMenu.setDoubleTap(SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.QOOKIE_MENU_DOUBLE_TAP, false));
         wheelMenu.setListener(new WheelMenuView.Listener() {
             @Override public void onItemClick(String key) {
                 if ("__next".equals(key)) { wheelPage++; bindWheelPage(); return; }
@@ -406,7 +406,7 @@ public class MenuActivity extends BaseActivity {
         int pages = Math.max(1, (int) Math.ceil(total / (float) (WHEEL_PAGE_SIZE - 1)));
         if (pages == 1) {
             java.util.List<WheelMenuView.WheelItem> items = new ArrayList<>();
-            for (String k : wheelKeys) items.add(new WheelMenuView.WheelItem(k, wheelLabel(k)));
+            for (String k : wheelKeys) items.add(new WheelMenuView.WheelItem(k, wheelLabel(k), menuIconRes(k)));
             wheelMenu.setItems(items);
             return;
         }
@@ -417,12 +417,16 @@ public class MenuActivity extends BaseActivity {
         java.util.List<WheelMenuView.WheelItem> items = new ArrayList<>();
         for (int i = 0; i < perPage; i++) {
             int idx = start + i;
-            if (idx < total) items.add(new WheelMenuView.WheelItem(wheelKeys.get(idx), wheelLabel(wheelKeys.get(idx))));
+            if (idx < total) {
+                String k = wheelKeys.get(idx);
+                items.add(new WheelMenuView.WheelItem(k, wheelLabel(k), menuIconRes(k)));
+            }
         }
         //翻页键插入 index4（正下方），不足则用空占位保持相位
         String pager = wheelPage < pages - 1 ? "__next" : "__prev";
-        while (items.size() < 4) items.add(new WheelMenuView.WheelItem("", ""));
-        items.add(4, new WheelMenuView.WheelItem(pager, wheelPage < pages - 1 ? "下一页" : "上一页"));
+        while (items.size() < 4) items.add(new WheelMenuView.WheelItem("", "", 0));
+        items.add(4, new WheelMenuView.WheelItem(pager,
+                wheelPage < pages - 1 ? "下一页" : "上一页", menuIconRes(pager)));
         wheelMenu.setItems(items);
     }
 
@@ -491,6 +495,10 @@ public class MenuActivity extends BaseActivity {
                 return R.drawable.icon_setting;
             case "exit":
                 return R.drawable.icon_logout;
+            case "__next":
+                return R.drawable.arrow_down;
+            case "__prev":
+                return R.drawable.arrow_up;
             default:
                 return R.drawable.icon_menu;
         }

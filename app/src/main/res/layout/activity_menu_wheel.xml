@@ -5,7 +5,7 @@
     android:id="@+id/wheel_overlay"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/windowBackground">
+    android:background="@android:color/transparent">
 
     <com.RobinNotBad.BiliClient.ui.widget.WheelMenuView
         android:id="@+id/wheel_menu"

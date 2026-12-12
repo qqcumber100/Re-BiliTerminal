@@ -3,10 +3,15 @@ package com.RobinNotBad.BiliClient.ui.widget;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.view.MotionEvent;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * qookie 环形菜单图纸几何回归（gen_第12次修正.py / gen_wheel、gen_fan）。
@@ -61,5 +66,63 @@ public class WheelMenuViewTest {
             assertEquals(WheelMenuView.BUTTON_RING, dist, 0.01f);
             assertTrue(dist + WheelMenuView.BUTTON_R < WheelMenuView.R_OUT);
         }
+    }
+
+    // —— 交互：仅点击跳转，长按不跳转，长按拖动显示悬停名称 ——
+    private static WheelMenuView viewWith(int size, final List<String> clicked) {
+        WheelMenuView v = new WheelMenuView(org.robolectric.RuntimeEnvironment.getApplication());
+        v.layout(0, 0, size, size);
+        List<WheelMenuView.WheelItem> items = new ArrayList<>();
+        for (int i = 0; i < 8; i++) items.add(new WheelMenuView.WheelItem("k" + i, "按钮" + i, 0));
+        v.setItems(items);
+        v.setListener(new WheelMenuView.Listener() {
+            @Override public void onItemClick(String key) { clicked.add(key); }
+            @Override public void onCancel() { }
+        });
+        return v;
+    }
+
+    /** 按钮 i 中心像素坐标（size=440 时 scale=1，圆心 220）。 */
+    private static float[] btnXY(int i) {
+        double a = Math.toRadians(WheelMenuView.START_ANGLE + i * WheelMenuView.STEP_ANGLE);
+        return new float[]{
+                WheelMenuView.CENTER + (float) (WheelMenuView.BUTTON_RING * Math.cos(a)),
+                WheelMenuView.CENTER + (float) (WheelMenuView.BUTTON_RING * Math.sin(a))};
+    }
+
+    @Test
+    public void shortClickJumps() {
+        List<String> clicked = new ArrayList<>();
+        WheelMenuView v = viewWith(440, clicked);
+        float[] p = btnXY(0);
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, p[0], p[1], 0));
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 50, MotionEvent.ACTION_UP, p[0], p[1], 0));
+        assertEquals(1, clicked.size());
+        assertEquals("k0", clicked.get(0));
+    }
+
+    @Test
+    public void longPressDoesNotJump() {
+        List<String> clicked = new ArrayList<>();
+        WheelMenuView v = viewWith(440, clicked);
+        float[] p = btnXY(0);
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, p[0], p[1], 0));
+        // 长按超过阈值
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 500, MotionEvent.ACTION_UP, p[0], p[1], 0));
+        assertTrue("长按不应跳转", clicked.isEmpty());
+    }
+
+    @Test
+    public void longPressDragShowsHoverNameButNoJump() {
+        List<String> clicked = new ArrayList<>();
+        WheelMenuView v = viewWith(440, clicked);
+        float[] a = btnXY(0), b = btnXY(2);
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, a[0], a[1], 0));
+        // 长按时拖到另一个按钮
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 500, MotionEvent.ACTION_MOVE, b[0], b[1], 0));
+        assertTrue("长按拖动应显示悬停名称", v.isLongPressMode());
+        assertEquals("按钮2", v.getSelectedLabel());
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 600, MotionEvent.ACTION_UP, b[0], b[1], 0));
+        assertTrue("长按拖动不应跳转", clicked.isEmpty());
     }
 }
