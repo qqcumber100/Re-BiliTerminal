@@ -174,10 +174,18 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
 
     // 「更多」展开弧槽：5 槽（2 缓冲 + 3 可见），端点 -38°/46°，可见 -17°/4°/25°
     // 恢复为 1.4.9（测32）最后版本的滑动+渐隐实现。
+    // 唯一偏离 1.4.9 的一处：右侧淡出带宽从 16° 收到 9°（25°→34° 归零）。原版淡到 46° 才
+    // 归零，槽4 从 46° 入场途中必然经过 +38° 的固定圆周按钮，且恰在 38° 处 alpha≈0.5——
+    // 半透明按钮压在白按钮上像重影；收到 34° 后入场路径完全落在固定按钮内侧。
     private static final int[] MORE_SLOT_ANGLES = {-38, -17, 4, 25, 46};
     private static final int MORE_SLOT_COUNT = MORE_SLOT_ANGLES.length;
     private static final float SLOT_STEP_DEG = 21f;
+    /** 左侧淡出阈值：槽0 从 -30° 开始淡，-38° 归零（正好与端点重合，实际永远看不到）。 */
     private static final float SLOT_VISIBLE_EDGE = 30f;
+    /** 右侧淡出起点：最后一个可见槽位 25°。 */
+    private static final float SLOT_FADE_START = 25f;
+    /** 右侧归零点：34°（1.4.9 是 46°）。越过即 alpha=0，不再压住 +38° 的固定按钮。 */
+    private static final float SLOT_FADE_END = 34f;
     private ImageButton[] moreSlots;
     private final float[] slotAngles = new float[MORE_SLOT_COUNT];
     /** 槽位当前绑定的功能缓存：滚动逐帧只在「功能真的变了」时才重设图标/背景，
@@ -987,12 +995,12 @@ public class QookieHudView extends FrameLayout implements ThemeManager.OnThemeCh
                     slotBoundIdx[i] = idx;
                     slotBoundAction[i] = ma;
                 }
-                // 1.4.9：边缘槽位渐隐（淡出到不可见），恢复到测32的实现。
+                // 1.4.9：边缘槽位渐隐（淡出到不可见）。右侧带宽收到 9°，见 SLOT_FADE_END 注释。
                 float alpha = 1f;
                 if (angle < -SLOT_VISIBLE_EDGE)
                     alpha = Math.max(0f, 1f - (-SLOT_VISIBLE_EDGE - angle) / 8f);
-                else if (angle > SLOT_VISIBLE_EDGE)
-                    alpha = Math.max(0f, 1f - (angle - SLOT_VISIBLE_EDGE) / 16f);
+                else if (angle > SLOT_FADE_START)
+                    alpha = Math.max(0f, 1f - (angle - SLOT_FADE_START) / (SLOT_FADE_END - SLOT_FADE_START));
                 b.setAlpha(alpha);
                 b.setVisibility(alpha <= 0.01f ? View.INVISIBLE : View.VISIBLE);
             } else {
