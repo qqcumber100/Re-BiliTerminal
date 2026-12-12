@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.activity.settings.setup;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.ViewGroup;
 import android.widget.EditText;
 
 import com.RobinNotBad.BiliClient.R;
@@ -10,6 +11,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity;
 import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity;
 import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
+import com.RobinNotBad.BiliClient.util.ScreenProfile;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 
@@ -22,6 +24,10 @@ public class SetupUIActivity extends BaseActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_setup_ui);
+        // 初次打开时焦点落在滚动区，用户主动进入输入框后才触发系统编辑菜单。
+        ViewGroup scroll = findViewById(R.id.setup_ui_scroll);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        scroll.requestFocus();
 
         uiScaleInput = findViewById(R.id.ui_scale_input);
         uiScaleInput.setText(String.valueOf(SharedPreferencesUtil.getFloat("dpi", 1.0F)));
@@ -36,16 +42,11 @@ public class SetupUIActivity extends BaseActivity {
         boolean roundDefault = SharedPreferencesUtil.getBoolean("player_ui_round", false);
         round.setChecked(roundDefault);
         round.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isChecked) {
-                uiPaddingH.setText("5");
-                uiPaddingV.setText("3");
-                SharedPreferencesUtil.putBoolean("player_ui_round", true);
-                MsgUtil.showMsg("界面边距已更改\n可以手动微调喵");
-            } else {
-                uiPaddingH.setText("0");
-                uiPaddingV.setText("0");
-                SharedPreferencesUtil.putBoolean("player_ui_round", false);
-            }
+            int padding = isChecked ? ScreenProfile.DEFAULT_ROUND_PADDING_PERCENT : 0;
+            uiPaddingH.setText(String.valueOf(padding));
+            uiPaddingV.setText(String.valueOf(padding));
+            SharedPreferencesUtil.putBoolean(ScreenProfile.KEY_ROUND_ENABLED, isChecked);
+            if (isChecked) MsgUtil.showMsg("界面边距已更改\n可以手动微调喵");
         });
 
         findViewById(R.id.preview).setOnClickListener(view -> {

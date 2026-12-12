@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,17 +16,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
-import android.view.Display;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
-import android.view.TouchDelegate;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -60,6 +56,7 @@ import com.RobinNotBad.BiliClient.ui.widget.AmbientBackground;
 import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView;
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager;
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager;
+import com.RobinNotBad.BiliClient.util.ForegroundTicker;
 import com.RobinNotBad.BiliClient.util.AsyncLayoutInflaterX;
 import com.RobinNotBad.BiliClient.util.AdaptiveDialog;
 import com.RobinNotBad.BiliClient.util.BackgroundManager;
@@ -71,7 +68,6 @@ import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.RobinNotBad.BiliClient.util.ResumePageUtil;
-import com.RobinNotBad.BiliClient.util.RoundGeometry;
 import com.RobinNotBad.BiliClient.util.ScreenProfile;
 import com.RobinNotBad.BiliClient.util.TerminalContext;
 import com.RobinNotBad.BiliClient.util.ToolsUtil;
@@ -99,8 +95,8 @@ public class BaseActivity extends AppCompatActivity {
     //顶部音频悬浮胶囊（音频服务活跃时显示，点击拉起全屏播放页）
     private View audioCapsule;
     private TextView audioCapsuleText;
-    private Handler audioCapsuleHandler;
-    private Runnable audioCapsuleRefresh;
+    private ForegroundTicker audioCapsuleTicker;
+    private boolean pageStarted;
 
     //右边缘左滑快捷面板：GestureDetector 只“旁听”事件，不消费，页面原有滑动不受影响
     private GestureDetector quickSwipeDetector;
@@ -141,14 +137,12 @@ public class BaseActivity extends AppCompatActivity {
         int paddingH_percent = SharedPreferencesUtil.getInt("paddingH_percent", 0);
         int paddingV_percent = SharedPreferencesUtil.getInt("paddingV_percent", 0);
 
-        WindowManager windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-        Display display = windowManager.getDefaultDisplay();
-        DisplayMetrics metrics = new DisplayMetrics();
-        if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics);
-        else display.getMetrics(metrics);
-
-        int scrW = metrics.widthPixels;
-        int scrH = metrics.heightPixels;
+        //尺寸统一走 ScreenProfile 的物理口径：与 ScreenProfile.current() 同源，
+        //避免「根布局按物理尺寸内缩、列表按 resources 尺寸内缩」两套基准
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int[] physical = ScreenProfile.physicalScreenSizePx(this);
+        int scrW = physical[0] > 0 ? physical[0] : metrics.widthPixels;
+        int scrH = physical[1] > 0 ? physical[1] : metrics.heightPixels;
 
         //屏幕形态：全类只在这里判定一次（含 API 版本保护），后续一律读快照，不再各页各拍一个百分比。
         //roundUi（几何按圆处理）与 roundPref（特殊页按圆屏摆）是两个口径，具体含义见 ScreenProfile。
@@ -158,6 +152,13 @@ public class BaseActivity extends AppCompatActivity {
                         ScreenProfile.KEY_MODE, ScreenProfile.MODE_NAME_AUTO)),
                 SharedPreferencesUtil.getBoolean(ScreenProfile.KEY_ROUND_ENABLED, false));
         roundUi = screenProfile.specialPagesRound;
+
+        if (screenProfile.roundUi && roundContentInset()) {
+            // 圆屏普通页面至少保留圆弧安全边距，同时尊重更大的用户设置值。
+            int safePaddingPercent = ScreenProfile.DEFAULT_ROUND_PADDING_PERCENT;
+            paddingH_percent = Math.max(paddingH_percent, safePaddingPercent);
+            paddingV_percent = Math.max(paddingV_percent, safePaddingPercent);
+        }
 
         if (paddingH_percent != 0 || paddingV_percent != 0) {
             Logu.d("debug", "调整边距");
@@ -314,15 +315,9 @@ public class BaseActivity extends AppCompatActivity {
                     startActivity(new Intent(this, AudioPlayerActivity.class));
             });
 
-            audioCapsuleHandler = new Handler(Looper.getMainLooper());
-            audioCapsuleRefresh = new Runnable() {
-                @Override
-                public void run() {
-                    refreshAudioCapsule();
-                    if (audioCapsuleHandler != null) audioCapsuleHandler.postDelayed(this, 1500);
-                }
-            };
-            audioCapsuleHandler.post(audioCapsuleRefresh);
+            audioCapsuleTicker = new ForegroundTicker(1500, this::refreshAudioCapsule);
+            refreshAudioCapsule();
+            if (pageStarted) audioCapsuleTicker.start(false);
         } catch (Throwable t) {
             Logu.e("audio-capsule", "安装音频胶囊失败：" + t);
         }
@@ -357,11 +352,12 @@ public class BaseActivity extends AppCompatActivity {
         if (audioCapsule == null) return;
         try {
             boolean visible = AudioPlayerService.isRunning();
-            audioCapsule.setVisibility(visible ? View.VISIBLE : View.GONE);
+            int visibility = visible ? View.VISIBLE : View.GONE;
+            if (audioCapsule.getVisibility() != visibility) audioCapsule.setVisibility(visibility);
             if (visible && audioCapsuleText != null) {
                 String text = AudioQueue.get().positionText();
                 if (AudioPlayerService.isResolving()) text = "…" + text;
-                audioCapsuleText.setText(text);
+                if (!TextUtils.equals(audioCapsuleText.getText(), text)) audioCapsuleText.setText(text);
             }
         } catch (Throwable ignored) {
         }
@@ -421,14 +417,7 @@ public class BaseActivity extends AppCompatActivity {
         if (ambientBackground != null) ambientBackground.setBreathing(breathing);
     }
 
-    /**
-     * 圆屏内容区默认安全边距的页面级豁免口。
-     *
-     * <p>只豁免真正自己管圆屏布局的全屏页（播放器/短视频/看图），不再按 NoSwipe 主题一刀切：
-     * DialogActivity（免责声明等提示框）与 TutorialActivity 也挂 NoSwipe 主题，但它们没有
-     * 自己的圆屏布局，之前被误豁免后 0 内缩，标题直接顶到 12px、关闭按钮在首屏外。
-     * 伪装计算器页刻意满屏，继续挡掉。
-     */
+    /** 圆屏普通页面使用安全边距下限，自行处理圆弧的全屏页继续使用自身布局。 */
     protected boolean roundContentInset() {
         String cls = getClass().getSimpleName();
 
@@ -736,7 +725,6 @@ public class BaseActivity extends AppCompatActivity {
         //onStart 每次返回都会调到这里，asyncInflate 的页面还会在内容 setContentView 后再调一次。
         //同一个 pageName 视图只处理一遍：换成新视图（内容真正 inflate 出来）才重做，
         //避免每次返回都 findViewById + 读 SP + 重设 LayoutParams（后者会触发 requestLayout）。
-        //顶栏动作的「更多」收纳要在每次 onStart 都复核（批量/听歌等按钮可能晚于首帧才点亮）。
         if (pagename != roundAppliedOn) {
             roundAppliedOn = pagename;
             //顶栏标题溢出时跑马灯（1.3.3 反馈：私信页效果好评，全局加入）；
@@ -749,7 +737,7 @@ public class BaseActivity extends AppCompatActivity {
             if (screenProfile != null && screenProfile.specialPagesRound) {
                 if (clock == null) {
                     //布局没有 timeText（如投票/音频页旧版顶栏）：圆屏重排依赖时钟居中，
-                    //缺它就跳过整套重排，下面仍要执行顶栏动作收纳
+                    //缺它就跳过整套重排（返回箭头/标题维持原位置）
                     Logu.d("round", "skip (no timeText)");
                 } else {
                     try {
@@ -777,17 +765,16 @@ public class BaseActivity extends AppCompatActivity {
                             pagename.setPadding(0, 0, ToolsUtil.dp2px(5), 0);
 
                             //「回首页」小房子原本锚在 timeText 左侧；圆屏把 timeText 和标题
-                            //都改成居中后，它会压住标题左端的返回箭头。圆屏上顶栏两端本来就在
-                            //圆弧外，直接收进底部「⋮」；非圆屏保持 XML 的原始位置。
+                            //都改成居中后，它会压住标题左端的返回箭头。返回箭头已覆盖导航，
+                            //圆屏下直接隐藏；非圆屏保持 XML 的原始位置。
                             View homeBtn = findViewById(R.id.home_btn);
                             if (homeBtn != null && homeBtn.getVisibility() == View.VISIBLE) {
-                                homeBtn.setTag(R.id.round_overflow_hidden, Boolean.TRUE);
                                 homeBtn.setVisibility(View.GONE);
                             }
 
-                            //顶栏左右两端的动作按钮（刷新/回首页/批量/听歌…）在圆屏上落在圆弧外，
-                            //再往下挪也放不进 68px 高的顶栏。统一在 setRound 末尾收进圆内「更多」按钮，
-                            //这里不再逐个把按钮对齐到父容器左右。
+                            placeRoundTopbarAction(pagename, R.id.btn_refresh);
+                            placeRoundTopbarAction(pagename, R.id.btn_batch);
+                            placeRoundTopbarAction(pagename, R.id.local_video_btn);
                             Logu.d("round", "ok");
                         }
                     } catch (Throwable e) {
@@ -800,14 +787,6 @@ public class BaseActivity extends AppCompatActivity {
         //时间居中（界面设置）：与圆屏无关，普通页面也能把时间调到标题栏正中央。
         //放判重门外、每次 onStart 都复核，设置页切换返回即生效；内部自带幂等判重。
         applyTimeCenter();
-
-        if (roundUi && roundContentInset()) {
-            //顶栏动作在圆屏上收进圆内「更多」按钮
-            refreshRoundTopbarOverflow();
-        } else if (roundOverflowButton != null) {
-            //自己管圆屏布局的全屏页（播放器/看图/短视频）不接管顶栏动作
-            roundOverflowButton.setVisibility(View.GONE);
-        }
 
         //卡片/胶囊透明度：onStart 每次返回都复核一次，设置页改完返回立即生效；
         //默认 0 且从未用过该设置时 apply/installOnLists 都在入口直接返回。
@@ -832,6 +811,18 @@ public class BaseActivity extends AppCompatActivity {
                         }
                     });
         }
+    }
+
+    /** 时钟居中后，其两侧放不下完整按钮。可见动作在标题下方单独占一行。 */
+    private void placeRoundTopbarAction(TextView title, int actionId) {
+        View action = findViewById(actionId);
+        if (action == null || action.getParent() != title.getParent()) return;
+        RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, action.getLayoutParams().height);
+        params.addRule(RelativeLayout.BELOW, title.getId());
+        params.addRule(RelativeLayout.CENTER_HORIZONTAL);
+        params.bottomMargin = getResources().getDimensionPixelSize(R.dimen.list_margin_vertical);
+        action.setLayoutParams(params);
     }
 
     /**
@@ -876,175 +867,6 @@ public class BaseActivity extends AppCompatActivity {
         timeCenterAppliedValue = wantCenter;
     }
 
-    // ---------------------------------------------------------------- 圆屏顶栏「更多」
-
-    /** 圆内「更多」按钮：32dp 视觉 + 48dp 触摸区，落在底部安全带（距底 3dp） */
-    private View roundOverflowButton;
-    private ViewGroup roundOverflowTop;
-    private final ArrayList<View> roundOverflowActions = new ArrayList<>();
-    private final ArrayList<String> roundOverflowLabels = new ArrayList<>();
-    private boolean roundOverflowRefreshScheduled;
-
-    private void ensureRoundOverflowButton() {
-        if (roundOverflowButton != null || !(getWindow().getDecorView() instanceof ViewGroup)) return;
-        final ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        TextView fab = new TextView(this);
-        fab.setText("⋮");
-        fab.setTextSize(20);
-        fab.setTextColor(0xFFFFFFFF);
-        fab.setGravity(Gravity.CENTER);
-        fab.setContentDescription("更多操作");
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x66000000);
-        bg.setStroke(ToolsUtil.dp2px(1), 0x40FFFFFF);
-        fab.setBackground(bg);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ToolsUtil.dp2px(32), ToolsUtil.dp2px(32),
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        //18% 底边距（384 下 68px）刚好容下 32dp 按钮 + 3dp 边距，不压列表最后一行
-        lp.bottomMargin = ToolsUtil.dp2px(3);
-        fab.setVisibility(View.GONE);
-        fab.setOnClickListener(v -> showRoundOverflowMenu());
-        decor.addView(fab, lp);
-        roundOverflowButton = fab;
-        //32dp 视觉按钮触摸区补到 48dp（Wear 最小点击目标），视觉不变
-        decor.post(() -> {
-            if (roundOverflowButton == null) return;
-            Rect hit = new Rect();
-            roundOverflowButton.getHitRect(hit);
-            int expand = ToolsUtil.dp2px(8);
-            hit.inset(-expand, -expand);
-            decor.setTouchDelegate(new TouchDelegate(hit, roundOverflowButton));
-        });
-    }
-
-    private void refreshRoundTopbarOverflow() {
-        ViewGroup top = findViewById(R.id.top);
-        if (top == null) {
-            if (roundOverflowButton != null) roundOverflowButton.setVisibility(View.GONE);
-            return;
-        }
-        ensureRoundOverflowButton();
-        if (top != roundOverflowTop) {
-            roundOverflowTop = top;
-            top.addOnLayoutChangeListener((v, left, topEdge, right, bottom,
-                                           oldLeft, oldTop, oldRight, oldBottom) ->
-                    scheduleRoundOverflowRefresh());
-        }
-        scheduleRoundOverflowRefresh();
-    }
-
-    private void scheduleRoundOverflowRefresh() {
-        if (roundOverflowRefreshScheduled) return;
-        final ViewGroup top = roundOverflowTop;
-        if (top == null) return;
-        roundOverflowRefreshScheduled = true;
-        top.post(() -> {
-            roundOverflowRefreshScheduled = false;
-            collectRoundOverflowActions();
-        });
-    }
-
-    /**
-     * 把顶栏里落到圆弧外的可见动作收进「更多」。
-     *
-     * <p>只收 clickable 的子 View，pageName/timeText 按引用排除；已经收过的按钮用 tag 记住，
-     * 避免 onStart 复核时把"自己收走的 GONE"当成"页面隐藏"而丢出菜单。
-     */
-    private void collectRoundOverflowActions() {
-        ViewGroup top = roundOverflowTop;
-        if (top == null) return;
-        TextView pageName = findViewById(R.id.pageName);
-        TextView clock = findViewById(R.id.timeText);
-        View decor = getWindow().getDecorView();
-        int screenW = decor.getWidth();
-        int screenH = decor.getHeight();
-        if (screenW <= 0 || screenH <= 0) return;
-        int cx = screenW / 2;
-        int cy = screenH / 2;
-        int radius = RoundGeometry.radius(screenW, screenH);
-        float tolerance = ToolsUtil.dp2px(2);
-
-        ArrayList<View> actions = new ArrayList<>();
-        ArrayList<String> labels = new ArrayList<>();
-        for (int i = 0; i < top.getChildCount(); i++) {
-            View child = top.getChildAt(i);
-            if (child == pageName || child == clock || child == roundOverflowButton) continue;
-            boolean hiddenByUs = Boolean.TRUE.equals(child.getTag(R.id.round_overflow_hidden));
-            if (child.getVisibility() != View.VISIBLE && !hiddenByUs) continue;
-            if (!child.isClickable()) continue;
-            if (hiddenByUs) {
-                actions.add(child);
-                labels.add(roundOverflowLabel(child, labels.size()));
-                continue;
-            }
-            Rect rect = new Rect();
-            if (!child.getGlobalVisibleRect(rect) || rect.isEmpty()) continue;
-            if (RoundGeometry.maxCornerDepth(rect, cx, cy, radius) > tolerance) {
-                actions.add(child);
-                labels.add(roundOverflowLabel(child, labels.size()));
-            }
-        }
-
-        //页面后来把某个动作放到圆内（或自己隐藏了）时，清掉"我们收走"的标记，不强行改可见性
-        for (View old : roundOverflowActions) {
-            if (!actions.contains(old)) old.setTag(R.id.round_overflow_hidden, null);
-        }
-        for (View action : actions) {
-            action.setTag(R.id.round_overflow_hidden, Boolean.TRUE);
-            if (action.getVisibility() == View.VISIBLE) action.setVisibility(View.GONE);
-        }
-
-        boolean changed = actions.size() != roundOverflowActions.size();
-        if (!changed) {
-            for (int i = 0; i < actions.size(); i++) {
-                if (actions.get(i) != roundOverflowActions.get(i)
-                        || !labels.get(i).equals(roundOverflowLabels.get(i))) {
-                    changed = true;
-                    break;
-                }
-            }
-        }
-        if (changed) {
-            roundOverflowActions.clear();
-            roundOverflowActions.addAll(actions);
-            roundOverflowLabels.clear();
-            roundOverflowLabels.addAll(labels);
-        }
-        if (roundOverflowButton != null) {
-            roundOverflowButton.setVisibility(roundOverflowActions.isEmpty() ? View.GONE : View.VISIBLE);
-        }
-    }
-
-    private String roundOverflowLabel(View view, int index) {
-        if (view instanceof TextView) {
-            CharSequence text = ((TextView) view).getText();
-            if (!TextUtils.isEmpty(text)) return text.toString();
-        }
-        CharSequence desc = view.getContentDescription();
-        if (!TextUtils.isEmpty(desc)) return desc.toString();
-        return "操作 " + (index + 1);
-    }
-
-    private void showRoundOverflowMenu() {
-        if (roundOverflowActions.isEmpty()) return;
-        final ArrayList<View> actions = new ArrayList<>(roundOverflowActions);
-        //标签现场取：批量按钮会从「批量」变成「取消/删除(n)」，用收集时的旧标签会误导
-        String[] labels = new String[actions.size()];
-        for (int i = 0; i < actions.size(); i++) labels[i] = roundOverflowLabel(actions.get(i), i);
-        AdaptiveDialog.Builder builder = new AdaptiveDialog.Builder(this)
-                .setTitle("页面操作")
-                //与私信长按菜单同一口径：小弹窗不允许点外/返回误取消
-                .setCancelable(false);
-        builder.setItems(labels, (dialog, which) -> {
-                    dialog.dismiss();
-                    if (which >= 0 && which < actions.size()) actions.get(which).performClick();
-                })
-                .setNegativeButton("取消", null);
-        builder.show();
-    }
-
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
@@ -1066,6 +888,8 @@ public class BaseActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        pageStarted = true;
+        if (audioCapsuleTicker != null) audioCapsuleTicker.start(true);
         if (!(this instanceof InstanceActivity)) setTopbarExit();
         setRound();
         //每次回到前台都补一次（幂等）：装饰层若被系统摘掉/重建，这里能把它补回去
@@ -1093,14 +917,17 @@ public class BaseActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStop() {
+        pageStarted = false;
+        if (audioCapsuleTicker != null) audioCapsuleTicker.stop();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         if (isRestorablePage()) ResumePageUtil.pop(this, resumeToken);
-        //胶囊随页面销毁停止轮询（音频播放本身由 Service 承担，不受影响）
-        if (audioCapsuleHandler != null) {
-            audioCapsuleHandler.removeCallbacksAndMessages(null);
-            audioCapsuleHandler = null;
-        }
-        audioCapsuleRefresh = null;
+        if (audioCapsuleTicker != null) audioCapsuleTicker.stop();
+        audioCapsuleTicker = null;
         super.onDestroy();
         if (eventBusInit) {
             EventBus.getDefault().unregister(this);
@@ -1120,7 +947,7 @@ public class BaseActivity extends AppCompatActivity {
         //挂到内容容器上而不是 DecorView：内容容器带着「界面边距」的 padding，提示条才会跟着内缩，
         //不会掉进圆屏设备的下巴里（DecorView 现在没有 padding 了，见 applyContentPadding）
         View host = findViewById(android.R.id.content);
-        //贴弧列表随圆屏回退一并移除（1.4.2 口径）：容器 padding 不会被清零，提示条无需补余量
+        // 圆屏普通页面的安全边距也用于提示条，额外抬升保留给全屏页自己的布局。
         int bottomInset = 0;
         MsgUtil.processSnackEvent(event, host != null ? host : getWindow().getDecorView().getRootView(),
                 bottomInset);

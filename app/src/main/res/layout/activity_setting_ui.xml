@@ -575,20 +575,36 @@
                         android:layout_marginTop="2dp"
                         android:text="清除背景图" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="暗度（0-100，越大越暗）"
-                        android:textSize="13sp" />
-
-                    <EditText
-                        android:id="@+id/bg_image_dim"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:inputType="number"
-                        android:minWidth="50dp"
-                        android:textSize="12sp" />
+                        android:layout_marginTop="4dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:labelFor="@id/bg_image_dim"
+                            android:text="@string/ui_background_dimness"
+                            android:textSize="13sp" />
+
+                        <EditText
+                            android:id="@+id/bg_image_dim"
+                            style="@style/Widget.BiliClient.InlinePercentInput"
+                            android:layout_width="50dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="40dp" />
+
+                        <TextView
+                            android:layout_width="20dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="end|center_vertical"
+                            android:text="@string/percent"
+                            android:textColor="@color/text_gray"
+                            android:textSize="13sp" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/bg_image_state"
@@ -695,6 +711,7 @@
 
                         <TextView
                             android:id="@+id/desc1"
+                            android:labelFor="@id/ui_padding_horizontal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="横向"
@@ -705,11 +722,10 @@
 
                         <EditText
                             android:id="@+id/ui_padding_horizontal"
+                            style="@style/Widget.BiliClient.InlinePercentInput"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:inputType="number"
                             android:minHeight="40dp"
-                            android:textSize="13sp"
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintEnd_toStartOf="@id/desc2"
                             app:layout_constraintStart_toEndOf="@+id/desc1"
@@ -739,6 +755,7 @@
 
                         <TextView
                             android:id="@+id/desc3"
+                            android:labelFor="@id/ui_padding_vertical"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="纵向"
@@ -749,15 +766,10 @@
 
                         <EditText
                             android:id="@+id/ui_padding_vertical"
+                            style="@style/Widget.BiliClient.InlinePercentInput"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:ems="10"
-                            android:inputType="number"
                             android:minHeight="40dp"
-                            android:textColor="@color/textwhite"
-                            android:textColorHint="@color/text_hint"
-                            android:textCursorDrawable="@drawable/cursor_drawable"
-                            android:textSize="13sp"
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintEnd_toStartOf="@id/desc4"
                             app:layout_constraintStart_toEndOf="@+id/desc3"
@@ -780,7 +792,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginHorizontal="2dp"
-                        android:text="第一个输入框为横向边距，第二个输入框为纵向边距，单位百分比。此选项可以用于圆屏适配。\n出于保护，数值超过30不会保存。"
+                        android:text="@string/ui_padding_description"
                         android:textSize="11sp" />
 
                 </LinearLayout>
@@ -896,6 +908,21 @@
                         android:text="默认关闭。开启后卡片更透、描边带高光，看起来像玻璃片；不含实时模糊（minSdk 19 与低端手表性能约束），返回其他页面生效。"
                         android:textSize="11sp" />
 
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="4dp">
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -917,6 +944,21 @@
                         android:layout_marginHorizontal="2dp"
                         android:text="0 = 直角，24 = 大圆角，默认 10。只改卡片（MaterialCardView）；按钮底、输入框、弹窗这类 XML 背景不跟随。"
                         android:textSize="11sp" />
+
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="4dp">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -940,6 +982,21 @@
                         android:text="100 = 当前效果，0 = 完全隐藏描边。觉得描边太亮就往下调。"
                         android:textSize="11sp" />
 
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="4dp">
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -961,6 +1018,55 @@
                         android:layout_marginHorizontal="2dp"
                         android:text="100 = 当前速度，50 = 慢一半，150 = 快 1.5 倍。只作用于走了统一动效时长的组件；「关闭界面动画」开关优先生效。"
                         android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:id="@+id/list_edge_motion_settings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <com.google.android.material.switchmaterial.SwitchMaterial
+                            android:id="@+id/switch_list_edge_motion"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="@string/list_edge_motion_title" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/list_edge_motion_summary"
+                            android:textColor="@color/text_gray"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/list_edge_scale_label"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:labelFor="@id/list_edge_scale_slider"
+                            android:textSize="13sp" />
+
+                        <SeekBar
+                            android:id="@+id/list_edge_scale_slider"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp" />
+
+                        <TextView
+                            android:id="@+id/list_edge_fade_label"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:labelFor="@id/list_edge_fade_slider"
+                            android:textSize="13sp" />
+
+                        <SeekBar
+                            android:id="@+id/list_edge_fade_slider"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

@@ -1,16 +1,19 @@
 package com.RobinNotBad.BiliClient.ui.widget;
-import com.RobinNotBad.BiliClient.ui.theme.ThemeManager;
-
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.util.AttributeSet;
 
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
 
-public class HighEnergyProgressBar extends androidx.appcompat.widget.AppCompatSeekBar {
+import com.RobinNotBad.BiliClient.R;
+import com.RobinNotBad.BiliClient.ui.theme.ThemeManager;
+
+public class HighEnergyProgressBar extends androidx.appcompat.widget.AppCompatSeekBar
+        implements ThemeManager.OnThemeChangedListener {
     private float[] highEnergyData;
     //归一化+pow 后的绘制曲线缓存（见 rebuildRenderData）
     private float[] renderData;
@@ -45,8 +48,6 @@ public class HighEnergyProgressBar extends androidx.appcompat.widget.AppCompatSe
     private void init() {
         linePaint = new Paint();
         linePaint.setAntiAlias(true);
-        //高能波形走主题色派生（保留原 alpha），旧粉 FB7299 不随主题（批次6）
-        linePaint.setColor((ThemeManager.getPrimary() & 0x00FFFFFF) | 0xA8000000);
         linePaint.setStyle(Paint.Style.STROKE);
         linePaint.setStrokeWidth(2f * getContext().getResources().getDisplayMetrics().density); // 2dp线宽
         linePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -54,22 +55,43 @@ public class HighEnergyProgressBar extends androidx.appcompat.widget.AppCompatSe
 
         fillPaint = new Paint();
         fillPaint.setAntiAlias(true);
-        fillPaint.setColor((ThemeManager.getPrimary() & 0x00FFFFFF) | 0x33000000);
         fillPaint.setStyle(Paint.Style.FILL);
 
         float density = getContext().getResources().getDisplayMetrics().density;
         plainTrackPaint = new Paint();
         plainTrackPaint.setAntiAlias(true);
-        plainTrackPaint.setColor(Color.parseColor("#66FFFFFF"));
+        plainTrackPaint.setColor(ContextCompat.getColor(getContext(), R.color.text_transparent));
         plainTrackPaint.setStyle(Paint.Style.STROKE);
         plainTrackPaint.setStrokeWidth(2f * density);
         plainTrackPaint.setStrokeCap(Paint.Cap.ROUND);
         plainFillPaint = new Paint();
         plainFillPaint.setAntiAlias(true);
-        plainFillPaint.setColor(ThemeManager.getPrimary());
         plainFillPaint.setStyle(Paint.Style.STROKE);
         plainFillPaint.setStrokeWidth(2f * density);
         plainFillPaint.setStrokeCap(Paint.Cap.ROUND);
+        onThemeChanged();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        ThemeManager.addListener(this);
+        onThemeChanged();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        ThemeManager.removeListener(this);
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    public void onThemeChanged() {
+        int primary = ThemeManager.getPrimary();
+        linePaint.setColor(ColorUtils.setAlphaComponent(primary, 0xA8));
+        fillPaint.setColor(ColorUtils.setAlphaComponent(primary, 0x33));
+        plainFillPaint.setColor(primary);
+        invalidate();
     }
 
     /**
@@ -129,7 +151,7 @@ public class HighEnergyProgressBar extends androidx.appcompat.widget.AppCompatSe
     protected synchronized void onDraw(Canvas canvas) {
         //原来的顺序是"波形先画、super 后画"，AppCompatSeekBar 的 track/progress/thumb
         //会整片盖在上面——手表上 20dp 高的控件里那条 2dp 折线基本看不见。
-        //现在拆成两半：填充当底色垫在轨道下，折线压在最上层。
+        //填充垫在轨道下，折线压在轨道上，最后把原生滑块放到最上层。
         boolean hasWave = showHighEnergy && renderData != null && buildPaths();
 
         //没有高能数据（未加载/加载失败/已关闭）时，必须仍有一条进度横线，
@@ -149,6 +171,14 @@ public class HighEnergyProgressBar extends androidx.appcompat.widget.AppCompatSe
             canvas.drawPath(linePath, linePaint);
         } else {
             drawPlainTrack(canvas, false);
+        }
+        android.graphics.drawable.Drawable thumb = getThumb();
+        if (thumb != null) {
+            int save = canvas.save();
+            // 与 AbsSeekBar 的原生 thumb 坐标一致，兼容拖动和 RTL。
+            canvas.translate(getPaddingLeft() - getThumbOffset(), getPaddingTop());
+            thumb.draw(canvas);
+            canvas.restoreToCount(save);
         }
     }
 

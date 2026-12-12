@@ -39,6 +39,9 @@ public class SharedPreferencesUtil {
     public static final String UI_CARD_COLOR = "ui_card_color";
     /** 动画速度（50-150，百分比），100 = 当前速度；小于 100 更慢 */
     public static final String UI_ANIM_SCALE = "ui_anim_scale";
+    public static final String LIST_EDGE_MOTION = "list_edge_motion";
+    public static final String LIST_EDGE_SCALE = "list_edge_scale";
+    public static final String LIST_EDGE_FADE = "list_edge_fade";
     /** 液态玻璃（降级版：更强的半透明 + 高光描边，不含实时模糊），默认关闭 */
     public static final String UI_LIQUID_GLASS = "ui_liquid_glass";
     /** 右边缘左滑快捷面板（最近观看/历史/稍后再看/搜索） */
@@ -179,6 +182,8 @@ public class SharedPreferencesUtil {
     public static final String REFIX_IMAGE_DISABLE_SWIPE = "refix_image_disable_swipe";
     /** 视频详情页默认静音播放（默认关）（内置播放器设置） */
     public static final String REFIX_DEFAULT_MUTE = "refix_default_mute";
+    /** 静音起播的两档设置：true=软件增益，false=系统媒体音量。 */
+    public static final String PLAYER_MUTE_MODE = "player_mute_mode";
     /** 视频详情页「静音播放」入口样式：0 = 默认（与播放并排）/ 1 = 自定义（移到播放按钮下方单独一行）/ 2 = 关闭入口（内置播放器设置） */
     public static final String REFIX_MUTE_ENTRY_STYLE = "refix_mute_entry_style";
     /** 无极调音时自动暂停正在播放的视频（默认开）（内置播放器设置） */
@@ -353,6 +358,10 @@ public class SharedPreferencesUtil {
         } catch (ClassCastException e) {
             Object v = rawValue(key);
             if (v instanceof Boolean) return (Boolean) v;
+            // 旧播放端曾把此键解读为下标。兼容手动导入或保存的 0/1。
+            if (PLAYER_MUTE_MODE.equals(key) && v instanceof Number) {
+                return ((Number) v).intValue() != 1;
+            }
             if (v instanceof String) {
                 boolean converted = Boolean.parseBoolean((String) v);
                 Logu.w("sp", "getBoolean 类型兜底 " + key + ": " + converted);
