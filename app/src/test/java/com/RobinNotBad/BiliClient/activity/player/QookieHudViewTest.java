@@ -878,6 +878,14 @@ public class QookieHudViewTest {
         Field edge = QookieHudView.class.getDeclaredField("SLOT_VISIBLE_EDGE");
         edge.setAccessible(true);
         assertEquals(30f, edge.getFloat(null), 0.001f);
+        // 1.5.0 唯一偏离 1.4.9 的地方：右侧淡出收到 25°→34°（原版 30°→46°），
+        // 否则槽4 从 46° 入场途中会以半透明状态压在 +38° 的固定圆周按钮上。
+        Field fadeStart = QookieHudView.class.getDeclaredField("SLOT_FADE_START");
+        fadeStart.setAccessible(true);
+        assertEquals(25f, fadeStart.getFloat(null), 0.001f);
+        Field fadeEnd = QookieHudView.class.getDeclaredField("SLOT_FADE_END");
+        fadeEnd.setAccessible(true);
+        assertEquals(34f, fadeEnd.getFloat(null), 0.001f);
 
         QookieHudView hud = new QookieHudView(ApplicationProvider.getApplicationContext());
         int spec = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
@@ -906,6 +914,70 @@ public class QookieHudViewTest {
         refresh.invoke(hud);
         float[] sa2 = (float[]) saF.get(hud);
         assertTrue("滚动后角度应滑动", Math.abs(sa2[2] - midBefore) > 1f);
+    }
+
+    /**
+     * 钉住滑动窗口的真实行为，防止以后再"左右横跳"：
+     * 1) 整数步时三个可见槽的角度恒回到固定视觉位置 -17°/4°/25°（功能在滑、位置不动）；
+     * 2) 可见槽数 = min(3, size-step)，即滚到最后一页只剩 1 个按钮（moreScrollMax()=size-1 的直接结果）；
+     * 3) 半格时整组按 21°/项 位移；右端缓冲槽在 34° 归零（1.4.9 是 46°，本仓库收窄以避开
+     *    +38° 的固定按钮），34°~25° 之间线性淡入；左端缓冲槽 -38° 归零、-48.5° 早已不可见。
+     */
+    @Test
+    public void visibleSlotWindowFollowsSlidingLayoutAtEveryStep() throws Exception {
+        QookieHudView hud = new QookieHudView(ApplicationProvider.getApplicationContext());
+        int spec = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
+        hud.measure(spec, spec);
+        hud.layout(0, 0, 480, 480);
+
+        // 灌 6 个功能项：够滚 6 步，能覆盖"满 3 个 → 2 个 → 1 个"三种页尾形态
+        Field actionsField = findField(QookieHudView.class, "moreActions");
+        actionsField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.List<Object> actions = (java.util.List<Object>) actionsField.get(hud);
+        Object[] all = Class.forName("com.RobinNotBad.BiliClient.activity.player.QookieHudView$MoreAction")
+                .getEnumConstants();
+        actions.clear();
+        for (int i = 0; i < 6 && i < all.length; i++) actions.add(all[i]);
+
+        hud.setMoreOpened(true);
+        Field slotsField = findField(QookieHudView.class, "moreSlots");
+        slotsField.setAccessible(true);
+        ImageButton[] slots = (ImageButton[]) slotsField.get(hud);
+        Field saField = findField(QookieHudView.class, "slotAngles");
+        saField.setAccessible(true);
+        float[] sa = (float[]) saField.get(hud);
+        java.lang.reflect.Method setOffset =
+                QookieHudView.class.getDeclaredMethod("setScrollOffset", float.class);
+        setOffset.setAccessible(true);
+
+        int size = actions.size();
+        for (int step = 0; step < size; step++) {
+            setOffset.invoke(hud, (float) step);
+            int visible = 0;
+            for (ImageButton s : slots) if (s.getVisibility() == View.VISIBLE) visible++;
+            assertEquals("第 " + step + " 步可见槽数应为 min(3, size-step)",
+                    Math.min(3, size - step), visible);
+            // 整数步 frac=0：三个可见槽恒在这组角度，位移只体现在半格状态下
+            assertEquals("可见槽角度应恒为 -17°", -17f, sa[1], 0.001f);
+            assertEquals("可见槽角度应恒为 4°", 4f, sa[2], 0.001f);
+            assertEquals("可见槽角度应恒为 25°", 25f, sa[3], 0.001f);
+        }
+
+        // 半格：base=1 时槽0 的 idx=0 有效，可验证两端缓冲槽的淡出/淡入
+        setOffset.invoke(hud, 1.5f);
+        assertEquals("左端缓冲槽 -48.5° 应已淡出到不可见", View.INVISIBLE, slots[0].getVisibility());
+        assertEquals("半格时整组应左移 10.5°", -27.5f, sa[1], 0.001f);
+        assertEquals("半格时整组应左移 10.5°", 35.5f, sa[4], 0.001f);
+        // 关键回归点：35.5° 已越过 34° 归零点，必须完全不可见——
+        // 否则它会以半透明状态压在 +38° 的固定圆周按钮上（测43 的观感重影）
+        assertEquals("右端缓冲槽 35.5° 应已淡到不可见", View.INVISIBLE, slots[4].getVisibility());
+
+        // 再往前一档到 31.3°：应处在 25°~34° 线性淡入段的三分之一处
+        setOffset.invoke(hud, 1.7f);
+        assertEquals("缓冲槽应滑到 31.3°", 31.3f, sa[4], 0.05f);
+        assertEquals("31.3° 处应为 alpha=0.3", 0.3f, slots[4].getAlpha(), 0.01f);
+        assertEquals("淡入中的缓冲槽应可见可点", View.VISIBLE, slots[4].getVisibility());
     }
 
     @Test
