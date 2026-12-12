@@ -70,7 +70,6 @@ import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.RobinNotBad.BiliClient.util.ResumePageUtil;
-import com.RobinNotBad.BiliClient.util.RoundGeometry;
 import com.RobinNotBad.BiliClient.util.ScreenProfile;
 import com.RobinNotBad.BiliClient.util.TerminalContext;
 import com.RobinNotBad.BiliClient.util.ToolsUtil;
@@ -513,9 +512,14 @@ public class BaseActivity extends AppCompatActivity {
         if (ambientBackground != null) ambientBackground.setBreathing(breathing);
     }
 
-    /** Pages with edge-aligned cards or actions may opt into an inscribed content viewport. */
-    protected boolean needsRoundSafeContentViewport() {
-        return false;
+    /**
+     * 测42：把「界面边距」百分比换算成像素。纯按用户设置算，不再像旧版那样对
+     * 主菜单/设置等页叠加 {@code Math.max(..., 圆内接安全区≈14.6%)} 的强制下限——
+     * 那会让用户改动边距后这些页仍被钉在约 15%。页眉页脚边距一律相同，故只算一个轴。
+     */
+    public static int computeMarginPx(int axisPx, int percent) {
+        if (axisPx <= 0 || percent <= 0) return 0;
+        return axisPx * percent / 100;
     }
 
     private void refreshContentPadding() {
@@ -523,13 +527,9 @@ public class BaseActivity extends AppCompatActivity {
         int vertical = SharedPreferencesUtil.getInt("paddingV_percent", 0);
         if (horizontal == appliedPaddingH && vertical == appliedPaddingV) return;
 
-        int x = screenProfile.widthPx * horizontal / 100;
-        int y = screenProfile.heightPx * vertical / 100;
-        if (screenProfile.roundUi && needsRoundSafeContentViewport()) {
-            // This is a page layout constraint, never a rewrite of the user's saved margins.
-            x = Math.max(x, RoundGeometry.centeredInscribedInsetPx(screenProfile.widthPx, screenProfile.heightPx));
-            y = Math.max(y, RoundGeometry.centeredInscribedInsetPx(screenProfile.heightPx, screenProfile.widthPx));
-        }
+        //测42：边距完全按用户设置生效，不再叠加圆内接安全区下限（见 computeMarginPx）。
+        int x = computeMarginPx(screenProfile.widthPx, horizontal);
+        int y = computeMarginPx(screenProfile.heightPx, vertical);
         window_width = screenProfile.widthPx - 2 * x;
         window_height = screenProfile.heightPx - 2 * y;
         // 首次零边距保留窗口原始布局，返回时允许把已有边距清零。

@@ -62,8 +62,6 @@ public class RefreshListFragment extends BaseFragment {
         recyclerView.setItemAnimator(null);
         recyclerView.setHasFixedSize(true);
         recyclerView.setLayoutManager(getLayoutManager());
-        //qookie 页面样式：让首个/末个卡片也能滚到屏幕正中（圆屏裁剪首尾卡片的解药）
-        com.RobinNotBad.BiliClient.ui.widget.recycler.FirstLastCenterScroll.apply(recyclerView);
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {

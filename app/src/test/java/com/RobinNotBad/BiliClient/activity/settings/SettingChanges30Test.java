@@ -33,9 +33,7 @@ public class SettingChanges30Test {
     @Test
     public void themePageOnlyKeepsIntroAuthorAndPlayerEntry() {
         List<SettingSection> s = SettingQookieThemeActivity.buildSections(ctx());
-        //新增「页面样式」入口（首尾卡片滚正中）后共 8 项
-        assertEquals(8, s.size());
-        assertTrue("主题页应有页面样式入口", hasName(s, "页面样式"));
+        assertEquals(7, s.size());
         assertEquals("text", s.get(1).type);
         assertEquals("open", s.get(2).type);
         assertEquals("@qcumber100", s.get(2).name);
@@ -62,6 +60,10 @@ public class SettingChanges30Test {
         assertTrue("透明度应迁入", hasId(s, SharedPreferencesUtil.PLAYER_QOOKIE_BG_ALPHA));
         assertFalse("按钮对照表入口应删除", hasName(s, "按钮名称对照表"));
         assertTrue("更多菜单设置入口应迁入", hasName(s, "更多菜单设置"));
+        //测42：删除播放器设置页首张空的「播放器设置」标题卡片（其下无归属设置项）
+        assertFalse("空的播放器设置标题卡片应删除", hasName(s, "播放器设置"));
+        assertEquals("随心按钮应为首张卡片", "title", s.get(0).type);
+        assertEquals("随心按钮", s.get(0).name);
     }
 
     @Test

@@ -20,8 +20,7 @@ public class SettingQookiePlayerActivity extends GroupedSettingsActivity {
 
     public static List<SettingSection> buildSections(Context context) {
         List<SettingSection> list = new ArrayList<>();
-        list.add(new SettingSection("title", "播放器设置", "", "", ""));
-
+        //测42：删除空的「播放器设置」标题卡片（下面没有归属的设置项）。
         //qookie 主题全局开关已移到上一级「qookie 主题设置」页、作者卡片下方（用户要求），
         //本页只保留具体播放器设置项，不再重复该开关。
 

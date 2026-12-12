@@ -90,6 +90,18 @@ public class RoundPaddingMigrationTest {
     }
 
     @Test
+    public void marginFollowsUserSettingWithoutForcedRoundFloor() {
+        //测42：边距只按用户百分比换算，不再叠加圆内接安全区≈14.6% 的下限。
+        //用户设 5% 就应是 5% 的像素，不能被钉到约 15%。
+        assertEquals(19, com.RobinNotBad.BiliClient.activity.base.BaseActivity.computeMarginPx(384, 5));
+        assertEquals(38, com.RobinNotBad.BiliClient.activity.base.BaseActivity.computeMarginPx(384, 10));
+        assertEquals(0, com.RobinNotBad.BiliClient.activity.base.BaseActivity.computeMarginPx(384, 0));
+        assertEquals(0, com.RobinNotBad.BiliClient.activity.base.BaseActivity.computeMarginPx(0, 15));
+        //负值/非法值不当作强制下限
+        assertEquals(0, com.RobinNotBad.BiliClient.activity.base.BaseActivity.computeMarginPx(480, -5));
+    }
+
+    @Test
     public void newRoundInstallReceivesFivePercentAndSavedValuesRemainIntact() {
         BiliTerminal.migrateLegacyRoundPadding();
         BiliTerminal.initializeRoundPadding();
