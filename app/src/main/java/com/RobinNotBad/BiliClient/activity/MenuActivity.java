@@ -347,6 +347,11 @@ public class MenuActivity extends BaseActivity {
             dynamicButton.setText(btnText);
         }
         if (messageButton != null) updateLegacyMessageBadge(messageNum);
+        //qookie 轮盘：动态/消息红点角标随未读数刷新（首包/后台回包都能补上）
+        if (wheelMenu != null) {
+            wheelMenu.setBadge("dynamic", dynamicNum);
+            wheelMenu.setBadge("message", messageNum);
+        }
     }
 
     private void updateLegacyMessageBadge(int count) {
@@ -407,7 +412,7 @@ public class MenuActivity extends BaseActivity {
         int pages = Math.max(1, (int) Math.ceil(total / (float) (WHEEL_PAGE_SIZE - 1)));
         if (pages == 1) {
             java.util.List<WheelMenuView.WheelItem> items = new ArrayList<>();
-            for (String k : wheelKeys) items.add(new WheelMenuView.WheelItem(k, wheelLabel(k), menuIconRes(k)));
+            for (String k : wheelKeys) items.add(wheelItem(k));
             wheelMenu.setItems(items);
             return;
         }
@@ -418,10 +423,7 @@ public class MenuActivity extends BaseActivity {
         java.util.List<WheelMenuView.WheelItem> items = new ArrayList<>();
         for (int i = 0; i < perPage; i++) {
             int idx = start + i;
-            if (idx < total) {
-                String k = wheelKeys.get(idx);
-                items.add(new WheelMenuView.WheelItem(k, wheelLabel(k), menuIconRes(k)));
-            }
+            if (idx < total) items.add(wheelItem(wheelKeys.get(idx)));
         }
         //翻页键插入 index4（正下方），不足则用空占位保持相位
         String pager = wheelPage < pages - 1 ? "__next" : "__prev";
@@ -429,6 +431,14 @@ public class MenuActivity extends BaseActivity {
         items.add(4, new WheelMenuView.WheelItem(pager,
                 wheelPage < pages - 1 ? "下一页" : "上一页", menuIconRes(pager)));
         wheelMenu.setItems(items);
+    }
+
+    /** 构造轮盘菜单项：动态/消息带上当前未读数，显示红点角标。 */
+    private WheelMenuView.WheelItem wheelItem(String key) {
+        int badge = 0;
+        if ("dynamic".equals(key)) badge = SharedPreferencesUtil.getInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0);
+        else if ("message".equals(key)) badge = MessageApi.getMenuUnreadCount();
+        return new WheelMenuView.WheelItem(key, wheelLabel(key), menuIconRes(key), badge);
     }
 
     private String wheelLabel(String key) {
@@ -507,9 +517,8 @@ public class MenuActivity extends BaseActivity {
 
     @Override
     public void onBackPressed() {
-        //qookie 主题下菜单完全禁用右滑/返回键退出：只能用菜单里的退出按钮（用户要求）。
-        if (SharedPreferencesUtil.getBoolean(
-                SharedPreferencesUtil.PLAYER_QOOKIE_GLOBAL_ENABLE, false)) return;
+        //qookie 主题下菜单依旧可以右滑/返回键关闭（用户要求）：沿用下面的双击退出逻辑，
+        //不再无条件禁用。菜单里的「退出」按钮仍然保留。
         //沿用「禁用返回键」开关：开启时返回仍然不退出，只能用菜单里的退出按钮
         if (SharedPreferencesUtil.getBoolean("back_disable", false)) return;
         long now = SystemClock.uptimeMillis();

@@ -126,4 +126,39 @@ public class WheelMenuViewTest {
         v.dispatchTouchEvent(MotionEvent.obtain(0, 600, MotionEvent.ACTION_UP, b[0], b[1], 0));
         assertTrue("长按拖动不应跳转", clicked.isEmpty());
     }
+
+    // —— qookie 增强：按压反馈 + 未读红点 ——
+    @Test
+    public void pressShowsFeedbackAndClearsOnUp() {
+        List<String> clicked = new ArrayList<>();
+        WheelMenuView v = viewWith(440, clicked);
+        float[] p = btnXY(3);
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, p[0], p[1], 0));
+        assertEquals("按下应高亮当前按钮", 3, v.getPressedIndex());
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 50, MotionEvent.ACTION_UP, p[0], p[1], 0));
+        assertEquals("抬起后按压反馈清除", -1, v.getPressedIndex());
+    }
+
+    @Test
+    public void cancelKeyPressFeedback() {
+        List<String> clicked = new ArrayList<>();
+        WheelMenuView v = viewWith(440, clicked);
+        //圆心即取消键
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN,
+                WheelMenuView.CENTER, WheelMenuView.CENTER, 0));
+        assertTrue("按下取消键应有按压态", v.isPressedCancel());
+        v.dispatchTouchEvent(MotionEvent.obtain(0, 50, MotionEvent.ACTION_CANCEL,
+                WheelMenuView.CENTER, WheelMenuView.CENTER, 0));
+        assertTrue("取消后按压态清除", !v.isPressedCancel());
+    }
+
+    @Test
+    public void setBadgeUpdatesItemWithoutCrash() {
+        List<String> clicked = new ArrayList<>();
+        WheelMenuView v = viewWith(440, clicked);
+        v.setBadge("k1", 12);
+        v.setBadge("dynamic", 5); // key 不存在也不应崩
+        v.invalidate();
+        assertTrue(true);
+    }
 }

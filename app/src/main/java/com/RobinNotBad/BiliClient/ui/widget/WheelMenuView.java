@@ -31,6 +31,8 @@ import java.util.List;
  * <p>交互（用户要求）：长按不跳转；长按时拖动手指到某按钮只显示该按钮名称（悬停反馈），
  * 也不跳转；只有点击（按下与抬起都在同一按钮、且未进入长按拖动）才触发跳转。
  * 中心取消键点击关闭。背景默认透明。
+ *
+ * <p>qookie 增强：按下按钮显示半透明填充 + 图标放大的按压反馈；动态/消息按钮支持未读红点角标。
  */
 public class WheelMenuView extends View {
 
@@ -67,11 +69,15 @@ public class WheelMenuView extends View {
         public final String label;
         /** 原版图标 drawable 资源 id（0=无图标/占位）。 */
         public final int iconRes;
-        public WheelItem(String key, String label) { this(key, label, 0); }
-        public WheelItem(String key, String label, int iconRes) {
+        /** 未读角标数（0=不显示）。 */
+        public int badge;
+        public WheelItem(String key, String label) { this(key, label, 0, 0); }
+        public WheelItem(String key, String label, int iconRes) { this(key, label, iconRes, 0); }
+        public WheelItem(String key, String label, int iconRes, int badge) {
             this.key = key;
             this.label = label;
             this.iconRes = iconRes;
+            this.badge = badge;
         }
     }
 
@@ -94,10 +100,16 @@ public class WheelMenuView extends View {
     private long downTime;
     private boolean longPressMode = false; // 已进入长按悬停浏览态（不跳转）
     private boolean movedOffDown = false;  // 手指移离了按下的按钮
+    // qookie 按压反馈：当前实际按住的按钮/取消键（抬起或取消时清除）
+    private int pressedIndex = -1;
+    private boolean pressedCancel = false;
 
     private final Paint main = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pressFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeText = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     /** 原版按钮底 background_menu_button（复用系统主题颜色）。 */
     private Drawable buttonBg;
@@ -129,6 +141,16 @@ public class WheelMenuView extends View {
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setTextSize(13f * getResources().getDisplayMetrics().density);
         labelPaint.setShadowLayer(3f, 0f, 0f, 0xFF000000);
+
+        //按压反馈：半透明白填充，按下时叠在按钮底上
+        pressFill.setStyle(Paint.Style.FILL);
+        pressFill.setColor(0x45FFFFFF);
+        //未读红点：主题强调色（onDraw 中动态取），白字加粗
+        badgeFill.setStyle(Paint.Style.FILL);
+        badgeFill.setColor(0xFFF25C7C);
+        badgeText.setColor(0xFFFFFFFF);
+        badgeText.setTextAlign(Paint.Align.CENTER);
+        badgeText.setFakeBoldText(true);
     }
 
     public void setItems(List<WheelItem> list) {
@@ -141,6 +163,24 @@ public class WheelMenuView extends View {
     public void setListener(Listener l) { this.listener = l; }
     public void setStyle(int s) { this.style = (s == STYLE_FAN) ? STYLE_FAN : STYLE_WHEEL; invalidate(); }
 
+    /** 更新某个菜单项的未读角标（动态/消息），无变化则不重绘。 */
+    public void setBadge(String key, int count) {
+        if (key == null) return;
+        boolean changed = false;
+        for (WheelItem item : items) {
+            if (key.equals(item.key) && item.badge != count) {
+                item.badge = count;
+                changed = true;
+            }
+        }
+        if (changed) invalidate();
+    }
+
+    /** 当前按压的按钮下标（-1=无），供测试断言按压反馈状态。 */
+    public int getPressedIndex() { return pressedIndex; }
+    /** 当前是否按压在中心取消键上（供测试断言）。 */
+    public boolean isPressedCancel() { return pressedCancel; }
+
     /** 设计域→像素的等比缩放与圆心（取较短边居中，含菜单放大系数）。 */
     private float scale() { return Math.min(getWidth(), getHeight()) / DESIGN * MENU_SCALE_BOOST; }
     private float cx() { return getWidth() / 2f; }
@@ -151,6 +191,10 @@ public class WheelMenuView extends View {
         super.onDraw(canvas);
         if (getWidth() <= 0 || getHeight() <= 0) return;
         float s = scale(), ox = cx(), cy0 = cy();
+        float density = getResources().getDisplayMetrics().density;
+        try {
+            badgeFill.setColor(com.RobinNotBad.BiliClient.ui.theme.ThemeManager.getUnreadIndicator());
+        } catch (Throwable ignored) { }
         int n = Math.min(items.size(), BUTTON_COUNT);
         float ring = (style == STYLE_FAN) ? FAN_RING : BUTTON_RING;
 
@@ -171,27 +215,42 @@ public class WheelMenuView extends View {
             double a = Math.toRadians(START_ANGLE + i * STEP_ANGLE);
             float bx = ox + (float) (ring * Math.cos(a)) * s;
             float by = cy0 + (float) (ring * Math.sin(a)) * s;
-            // 按钮底：沿用原版圆形描边背景；悬停时加一圈高亮描边
             int brPx = Math.round(BUTTON_R * s);
+            // 按压反馈：半透明填充 + 图标放大；先铺填充，再画原版按钮底描边
+            boolean pressed = (i == pressedIndex);
+            if (pressed) canvas.drawCircle(bx, by, brPx, pressFill);
             if (buttonBg != null) {
                 buttonBg.setBounds((int) bx - brPx, (int) by - brPx, (int) bx + brPx, (int) by + brPx);
                 buttonBg.draw(canvas);
             }
+            // 悬停/按下时加一圈高亮描边
             if (i == hoverIndex) {
                 canvas.drawCircle(bx, by, BUTTON_R * s, main);
             }
-            // 图标：沿用原版 drawable（与原主菜单一致），居中放置
+            // 图标：沿用原版 drawable（与原主菜单一致），居中放置；按压时放大 1.12x
             if (item.iconRes != 0) {
                 Drawable ico = ContextCompat.getDrawable(getContext(), item.iconRes);
                 if (ico != null) {
-                    int half = Math.round(BUTTON_R * s * 0.62f);
+                    float iconBoost = pressed ? 1.12f : 1f;
+                    int half = Math.round(BUTTON_R * s * 0.62f * iconBoost);
                     ico.setBounds((int) bx - half, (int) by - half, (int) bx + half, (int) by + half);
                     ico.draw(canvas);
                 }
             }
+            // 未读红点：按钮右上角，≥100 显示 99+
+            if (item.badge > 0) {
+                float rr = (item.badge > 99 ? 12f : 10f) * density;
+                float rx = bx + brPx * 0.70f, ry = by - brPx * 0.70f;
+                canvas.drawCircle(rx, ry, rr, badgeFill);
+                String txt = item.badge > 99 ? "99+" : String.valueOf(item.badge);
+                badgeText.setTextSize((txt.length() > 2 ? 7.5f : (txt.length() > 1 ? 8.5f : 10f)) * density);
+                Paint.FontMetrics bfm = badgeText.getFontMetrics();
+                canvas.drawText(txt, rx, ry - (bfm.ascent + bfm.descent) / 2f, badgeText);
+            }
         }
 
         // 中心取消键：半径 56（内圈 48 + X），沿用图纸几何
+        if (pressedCancel) canvas.drawCircle(ox, cy0, CANCEL_R * s, pressFill);
         canvas.drawCircle(ox, cy0, CANCEL_R * s, main);
         canvas.drawCircle(ox, cy0, CANCEL_INNER_R * s, light);
         float x = CANCEL_X * s;
@@ -232,6 +291,8 @@ public class WheelMenuView extends View {
         hoverIndex = -1;
         cancelHover = false;
         selectedLabel = "";
+        pressedIndex = -1;
+        pressedCancel = false;
     }
 
     @Override
@@ -248,6 +309,8 @@ public class WheelMenuView extends View {
                 movedOffDown = false;
                 hoverIndex = downIndex;
                 cancelHover = downOnCancel;
+                pressedIndex = downIndex;
+                pressedCancel = downOnCancel;
                 if (downIndex >= 0 && downIndex < items.size())
                     selectedLabel = items.get(downIndex).label;
                 invalidate();
@@ -258,14 +321,17 @@ public class WheelMenuView extends View {
                 int hit = hitTest(px, py);
                 if (held >= LONG_PRESS_MS) longPressMode = true;
                 if (downIndex >= 0 && hit != downIndex) movedOffDown = true;
+                // 按压反馈跟着手指走：高亮当前命中的按钮/取消键
+                pressedIndex = hit >= 0 ? hit : -1;
+                pressedCancel = (hit == -2);
                 // 长按/拖动：只更新悬停显示（按钮名），绝不跳转
                 if (longPressMode) {
                     hoverIndex = hit >= 0 ? hit : -1;
                     cancelHover = (hit == -2);
                     selectedLabel = (hoverIndex >= 0 && hoverIndex < items.size())
                             ? items.get(hoverIndex).label : "";
-                    invalidate();
                 }
+                invalidate();
                 return true;
             }
             case MotionEvent.ACTION_UP: {
