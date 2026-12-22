@@ -102,6 +102,16 @@ public class ReplyAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     final long root;
     final int type;
     public int sort;
+    private static final int VIEW_TYPE_ACTION = 0;
+    private static final int VIEW_TYPE_REPLY = 1;
+    private static final int VIEW_TYPE_EXPAND_MORE = 2;
+
+    /** 评论区已到底但 all_count 仍有明显缺口时，在列表末尾显示「展开更多评论」入口 */
+    public boolean showExpandMore = false;
+    /** 正在补拉更多评论：按钮显示「正在展开…」且不可重复点击 */
+    public boolean expandMoreLoading = false;
+    public interface OnExpandMoreListener { void onExpandMore(); }
+    public OnExpandMoreListener expandMoreListener;
     public final int replyType;
     OnItemClickListener listener;
 
@@ -183,9 +193,12 @@ public class ReplyAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     @NonNull
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        if (viewType == 0) {
+        if (viewType == VIEW_TYPE_ACTION) {
             View view = LayoutInflater.from(this.context).inflate(R.layout.cell_reply_action, parent, false);
             return new WriteReply(view);
+        } else if (viewType == VIEW_TYPE_EXPAND_MORE) {
+            View view = LayoutInflater.from(this.context).inflate(R.layout.cell_reply_expand_more, parent, false);
+            return new ExpandMoreHolder(view);
         } else {
             View view = LayoutInflater.from(this.context).inflate(R.layout.cell_reply_list, parent, false);
             //行内强调色（UP主标识/展开箭头）跟随主题色；主题变化需重进页面，按 holder 创建时应用一次
@@ -197,6 +210,15 @@ public class ReplyAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     @SuppressLint("SetTextI18n")
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, @SuppressLint("RecyclerView") int position) {
+        if (holder instanceof ExpandMoreHolder) {
+            ExpandMoreHolder expandHolder = (ExpandMoreHolder) holder;
+            expandHolder.expandMoreBtn.setText(expandMoreLoading ? "正在展开…" : "展开更多评论");
+            expandHolder.expandMoreBtn.setEnabled(!expandMoreLoading);
+            expandHolder.expandMoreBtn.setOnClickListener(view -> {
+                if (!expandMoreLoading && expandMoreListener != null) expandMoreListener.onExpandMore();
+            });
+            return;
+        }
         if (holder instanceof WriteReply) {
             WriteReply writeReply = (WriteReply) holder;
             writeReply.write_reply.setOnClickListener(view -> {
@@ -770,17 +792,20 @@ public class ReplyAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
 
     @Override
     public int getItemCount() {
-        return replyList != null ? replyList.size() + 1 : 1;
+        return (replyList != null ? replyList.size() : 0) + 1 + (showExpandMore ? 1 : 0);
     }
 
     @Override
     public int getItemViewType(int position) {
-        if (isDetail && position == 1) {
-            return 0;
-        } else if (!isDetail && position == 0) {
-            return 0;
+        if (showExpandMore && position == getItemCount() - 1) {
+            return VIEW_TYPE_EXPAND_MORE;
         }
-        return 1;
+        if (isDetail && position == 1) {
+            return VIEW_TYPE_ACTION;
+        } else if (!isDetail && position == 0) {
+            return VIEW_TYPE_ACTION;
+        }
+        return VIEW_TYPE_REPLY;
     }
 
     public static class ReplyHolder extends RecyclerView.ViewHolder {
@@ -823,6 +848,15 @@ public class ReplyAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             item_reply_delete = itemView.findViewById(R.id.item_reply_delete);
             item_reply_top = itemView.findViewById(R.id.item_reply_top);
             defaultNameColor = userName.getTextColors().getDefaultColor();
+        }
+    }
+
+    public static class ExpandMoreHolder extends RecyclerView.ViewHolder {
+        final MaterialButton expandMoreBtn;
+
+        public ExpandMoreHolder(@NonNull View itemView) {
+            super(itemView);
+            expandMoreBtn = itemView.findViewById(R.id.expand_more_btn);
         }
     }
 

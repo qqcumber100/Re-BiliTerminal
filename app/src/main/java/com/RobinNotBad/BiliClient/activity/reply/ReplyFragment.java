@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.reply;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.text.TextUtils;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,6 +25,7 @@ import com.RobinNotBad.BiliClient.model.UserInfo;
 import com.RobinNotBad.BiliClient.util.CenterThreadPool;
 import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
+import com.RobinNotBad.BiliClient.util.ReplyExpandMore;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 
 import java.util.ArrayList;
@@ -77,6 +79,11 @@ public class ReplyFragment extends RefreshListFragment {
     private int loadGeneration = 0;
     //连续加载空页的总时长上限：弱网+重试瀑布下防止"翻页无反应"无限拖延，超时静默停在当前游标，下次下滑可续传
     private static final long LOAD_DEADLINE_MS = 30_000L;
+    //cursor.all_count（含楼中楼回复）：到底后若仍明显大于已加载数，显示「展开更多评论」按时间序补拉
+    private volatile long allCount = 0;
+    private boolean expandMoreLoading = false;
+    private boolean expandMoreExhausted = false;
+    private static final int EXPAND_MORE_MAX_PAGES = 10;
 
     public static ReplyFragment newInstance(long aid, int type) {
         ReplyFragment fragment = new ReplyFragment();
@@ -324,6 +331,7 @@ public class ReplyFragment extends RefreshListFragment {
         ReplyAdapter adapter = new ReplyAdapter(requireContext(), replyList, aid, 0, type, sort, mid);
         //从消息跳进来时把目标子评论带过去，让它高亮（-1 时无效果）
         adapter.seekChildRpid = seekChild;
+        adapter.expandMoreListener = this::expandMore;
         return adapter;
     }
 
@@ -378,6 +386,8 @@ public class ReplyFragment extends RefreshListFragment {
                                 isEnd = true;
                                 bottom = true;
                             }
+                            if (result.allCount > allCount) allCount = result.allCount;
+                            updateExpandMoreVisibility();
                             setRefreshing(false);
                         });
                         return;   //拿到评论，退出等用户继续下滑
@@ -396,6 +406,7 @@ public class ReplyFragment extends RefreshListFragment {
                         isEnd = true;
                         bottom = true;
                     }
+                    updateExpandMoreVisibility();
                     setRefreshing(false);
                 });
                 if (generation == loadGeneration && emptyPages >= 5 && !endReached) {
@@ -555,6 +566,10 @@ public class ReplyFragment extends RefreshListFragment {
         pagination = "";
         isEnd = false;
         bottom = false;
+        allCount = 0;
+        expandMoreLoading = false;
+        expandMoreExhausted = false;
+        if (replyAdapter != null) replyAdapter.expandMoreLoading = false;
         loadedRpids.clear();
         page = 1;
         this.aid = aid;
@@ -647,6 +662,7 @@ public class ReplyFragment extends RefreshListFragment {
                         if (!isAdded()) return;
                         if (generation != loadGeneration) return;
                         this.pagination = finalResult.nextOffset;
+                        allCount = finalResult.allCount;
                         if (finalResult.isEnd()) {
                             Logu.d("ReplyFragment", "评论到底 type=" + type + " oid=" + aid);
                             isEnd = true;
@@ -685,6 +701,7 @@ public class ReplyFragment extends RefreshListFragment {
                             replyAdapter.sort = sort;   //排序口径可能刚被兜底切成时间排序，同步给适配器（按钮文案/行为）
                             replyAdapter.notifyDataSetChanged();
                         }
+                        updateExpandMoreVisibility();
                         setRefreshing(false);
                         expandSeekChildRoot();
                     });
@@ -708,6 +725,90 @@ public class ReplyFragment extends RefreshListFragment {
                     setRefreshing(false);
                 }
             }
+        });
+    }
+
+    /** 列表末尾「展开更多评论」的显隐：到底且 all_count 与已加载数有明显缺口时出现 */
+    private void updateExpandMoreVisibility() {
+        if (replyAdapter == null || replyList == null) return;
+        boolean show = !expandMoreExhausted && isEnd && ReplyExpandMore.shouldShow(allCount, replyList, isEnd);
+        if (replyAdapter.showExpandMore == show) return;
+        int buttonPos = replyList.size() + 1;   //位 0 是写评论格，按钮在最后
+        replyAdapter.showExpandMore = show;
+        if (show) replyAdapter.notifyItemInserted(buttonPos);
+        else replyAdapter.notifyItemRemoved(buttonPos);
+    }
+
+    private void setExpandMoreLoading(boolean loading) {
+        expandMoreLoading = loading;
+        if (replyAdapter != null) {
+            replyAdapter.expandMoreLoading = loading;
+            if (replyAdapter.showExpandMore) {
+                replyAdapter.notifyItemChanged(replyAdapter.getItemCount() - 1);
+            }
+        }
+    }
+
+    /**
+     * 「展开更多评论」：热度/当前排序序列到底后，改按时间序（mode=2）从首页补拉，
+     * 按 rpid 去重后追加到列表，补齐主序列未覆盖到的评论。
+     */
+    private void expandMore() {
+        if (expandMoreLoading) return;
+        final int generation = loadGeneration;
+        final long deadline = System.currentTimeMillis() + LOAD_DEADLINE_MS;
+        setExpandMoreLoading(true);
+        CenterThreadPool.run(() -> {
+            int added = 0;
+            boolean failed = false;
+            String cursor = "";
+            int pages = 0;
+            while (pages < EXPAND_MORE_MAX_PAGES && System.currentTimeMillis() < deadline) {
+                if (generation != loadGeneration) return;
+                pages++;
+                List<Reply> page = new ArrayList<>();
+                ReplyApi.ReplyResult result = ReplyApi.getRepliesLazyWithRetry(aid, 0, cursor, type, 2, page);
+                if (generation != loadGeneration) return;
+                if (!result.isSuccess()) { failed = true; break; }
+                if (result.allCount > allCount) allCount = result.allCount;
+                ReplyApi.filterDuplicateReplies(page, loadedRpids);
+                if (!page.isEmpty()) {
+                    final List<Reply> unique = new ArrayList<>(page);
+                    runOnUiThread(() -> {
+                        if (generation != loadGeneration) return;
+                        //先移除末尾按钮，追加评论后再按最新缺口决定要不要重新显示
+                        if (replyAdapter != null && replyAdapter.showExpandMore) {
+                            int btnPos = replyAdapter.getItemCount() - 1;
+                            replyAdapter.showExpandMore = false;
+                            replyAdapter.notifyItemRemoved(btnPos);
+                        }
+                        int insertPos = replyList.size() + 1;
+                        replyList.addAll(unique);
+                        if (replyAdapter != null)
+                            replyAdapter.notifyItemRangeInserted(insertPos, unique.size());
+                    });
+                    added += unique.size();
+                }
+                if (result.isEnd() || TextUtils.isEmpty(result.nextOffset)) break;
+                cursor = result.nextOffset;
+            }
+            final int finalAdded = added;
+            final boolean finalFailed = failed;
+            runOnUiThread(() -> {
+                if (generation != loadGeneration) return;
+                setExpandMoreLoading(false);
+                if (finalFailed) {
+                    updateExpandMoreVisibility();
+                    MsgUtil.showMsg("展开更多评论失败，请稍后重试");
+                } else if (finalAdded == 0) {
+                    //时间序也没补到新评论：收掉入口，避免反复点击
+                    expandMoreExhausted = true;
+                    updateExpandMoreVisibility();
+                    MsgUtil.showMsg("已没有可展开的评论");
+                } else {
+                    updateExpandMoreVisibility();
+                }
+            });
         });
     }
 
