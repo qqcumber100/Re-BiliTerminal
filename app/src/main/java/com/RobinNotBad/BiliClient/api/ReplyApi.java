@@ -129,6 +129,10 @@ public class ReplyApi {
         public int apiCode = 0;
         /** 可向用户展示的错误描述 */
         public String message = "";
+        /** cursor.all_count：评论区总评论数（含楼中楼回复），用于判断是否还有未展示的评论 */
+        public long allCount = 0;
+        /** data.folder.has_folded：评论区是否存在被折叠的评论（诊断用） */
+        public boolean hasFolded = false;
         /** 实际走的接口（wbi/main、main 或降级链），排查用 */
         public String endpoint = "";
         /** 调试详情：原始返回片段、游标、条数等，只在「显示详细接口错误」开关打开时展示 */
@@ -238,6 +242,9 @@ public class ReplyApi {
 
         boolean isBegin = cursor.optBoolean("is_begin", false);
         boolean isEnd = cursor.optBoolean("is_end", false);
+        long allCount = cursor.optLong("all_count", 0L);
+        JSONObject folder = data.optJSONObject("folder");
+        boolean hasFolded = folder != null && folder.optBoolean("has_folded", false);
         JSONObject paginationReply = cursor.optJSONObject("pagination_reply");
         String nextOffset = paginationReply != null ? paginationReply.optString("next_offset", null) : null;
 
@@ -255,9 +262,12 @@ public class ReplyApi {
         }
         ReplyResult ok = (isEnd || TextUtils.isEmpty(nextOffset)) ? ReplyResult.end() : ReplyResult.hasMore(nextOffset);
         ok.endpoint = endpoint;
+        ok.allCount = allCount;
+        ok.hasFolded = hasFolded;
         ok.detail = "endpoint=" + endpoint
                 + "\n本次解析到 " + replyArrayList.size() + " 条"
                 + "\nis_begin=" + isBegin + " is_end=" + isEnd
+                + "\nall_count=" + allCount + " has_folded=" + hasFolded
                 + "\nnext_offset=" + nextOffset
                 + "\n\nB站返回（截断）：\n" + truncateForDetail(root.toString());
         return ok;
@@ -348,6 +358,22 @@ public class ReplyApi {
         if (fallback.isSuccess()) return fallback;
         //两条路径都失败，合并错误详情（优先 WBI 路径信息）
         return ReplyResult.netError(result.message + " | 降级也失败：" + fallback.message);
+    }
+
+    /**
+     * 统计已加载的评论总数：根评论数 + 每条楼中楼的回复数（取 childCount 与预览条数的较大值，
+     * 避免内联预览超过 rcount 时低估）。与 {@code cursor.all_count} 同口径，用来判断是否
+     * 还有评论没展示出来（B站折叠回复机制下 is_end 可能早早为 true）。
+     */
+    public static long countLoadedComments(List<Reply> roots) {
+        if (roots == null) return 0L;
+        long total = 0L;
+        for (Reply r : roots) {
+            if (r == null) continue;
+            int preview = r.childMsgList == null ? 0 : r.childMsgList.size();
+            total += 1L + Math.max(r.childCount, preview);
+        }
+        return total;
     }
 
     /**
