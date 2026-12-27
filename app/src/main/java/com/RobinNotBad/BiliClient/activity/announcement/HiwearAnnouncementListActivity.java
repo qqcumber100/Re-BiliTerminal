@@ -1,188 +1,212 @@
 package com.RobinNotBad.BiliClient.activity.announcement;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
-import android.view.ViewGroup;
 import android.widget.TextView;
-import android.widget.LinearLayout;
-import com.RobinNotBad.BiliClient.activity.base.InstanceActivity;
-import com.RobinNotBad.BiliClient.util.CenterThreadPool;
-import com.RobinNotBad.BiliClient.util.ScreenProfile;
 
 import com.RobinNotBad.BiliClient.R;
+import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity;
+import com.RobinNotBad.BiliClient.adapter.HiwearAnnouncementAdapter;
 import com.RobinNotBad.BiliClient.api.HiwearAnnouncementApi;
-import com.RobinNotBad.BiliClient.hiwear.HiwearAccountActivity;
 import com.RobinNotBad.BiliClient.model.HiwearAnnouncement;
+import com.RobinNotBad.BiliClient.util.AdaptiveDialog;
+import com.RobinNotBad.BiliClient.util.CenterThreadPool;
 import com.RobinNotBad.BiliClient.util.HiwearAnnouncementManager;
-import com.google.android.material.button.MaterialButton;
+import com.RobinNotBad.BiliClient.util.HiwearAuth;
+import com.RobinNotBad.BiliClient.util.Logu;
+import com.RobinNotBad.BiliClient.util.MsgUtil;
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
+import com.RobinNotBad.BiliClient.util.ToolsUtil;
 
-/** Explicit menu/quick action. About retains the click-to-load manual reader. */
-public final class HiwearAnnouncementListActivity extends InstanceActivity {
-    private TextView loadButton, body;
-    private LinearLayout attachmentActions;
-    private HiwearAnnouncementApi.Cancellation current;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
-    @Override protected boolean applyScreenCenterInsets() { return false; }
+/**
+ * 公告列表页：展示 HiWear 公告主题帖里白名单作者的公告历史（最新在前），
+ * 未读的公告带「未读」标记，点击查看详情后标为已读。
+ * 在列表上向左滑动进入「我的」页（HiWear 登录、账号资料、退出登录）。
+ */
+public class HiwearAnnouncementListActivity extends RefreshMainActivity {
 
-    private HiwearAnnouncementApi.Result data;
-    private AnnouncementTextZoom zoom;
-    private int offset;
-    private static final int PAGE = 6;
+    private final List<HiwearAnnouncement> announcements = new ArrayList<>();
+    private HiwearAnnouncementAdapter adapter;
+    private boolean loading;
+    /** 自动检查/其他页面正在请求公告（单飞行忙）时，列表加载稍候自动重试，不直接报失败。 */
+    private static final int MAX_BUSY_RETRIES = 6;
+    private static final long BUSY_RETRY_DELAY_MS = 1000L;
+    private final Handler loadHandler = new Handler(Looper.getMainLooper());
+    private int busyRetries;
 
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        if (android.os.Build.VERSION.SDK_INT >= 21
-                && getPackageManager().hasSystemFeature("android.hardware.type.watch"))
-            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-        setContentView(R.layout.activity_hiwear_announcement);
+    /** 左滑进入「我的」页的手势状态：从按下到判定期间追踪，判定为滚动后放弃。 */
+    private float swipeStartX, swipeStartY;
+    private boolean swipeTracking, swipeHandled, swipeAllowed;
+    private int swipeMinX, swipeMaxY, swipeCancelY;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // 菜单跳转会关闭原页面。只有从子页进入才可直接 finish。
+        if ("announcement".equals(getIntent().getStringExtra("from")) || isTaskRoot()) {
+            setMenuClick();
+        } else {
+            setTopbarExit();
+            TextView title = findViewById(R.id.pageName);
+            title.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.arrow_back, 0, 0, 0);
+        }
         setPageName("公告");
-        setMenuClick();
-        ViewGroup scroll = findViewById(R.id.hiwear_announcement_scroll);
-        ScreenProfile.Profile profile = getScreenProfile();
-        if (profile != null && profile.roundUi)
-            scroll.setPadding(profile.contentInsetH, scroll.getPaddingTop(),
-                    profile.contentInsetH, scroll.getPaddingBottom());
-        allowRoundEdgeScroll(scroll);
-        HiwearAnnouncementActivity.pad(scroll, profile);
-        body = findViewById(R.id.hiwear_announcement_body);
-        loadButton = findViewById(R.id.hiwear_announcement_load);
-        attachmentActions = findViewById(R.id.hiwear_announcement_attachment_actions);
-        findViewById(R.id.hiwear_announcement_account).setOnClickListener(v ->
-                startActivity(HiwearAccountActivity.open(this)));
-        loadButton.setOnClickListener(v -> {
-            if (zoom != null) render(data);
-            else beginLoad();
-        });
+
+        swipeMinX = ToolsUtil.dp2px(72);
+        swipeMaxY = ToolsUtil.dp2px(48);
+        swipeCancelY = ToolsUtil.dp2px(24);
+
+        adapter = new HiwearAnnouncementAdapter(this, announcements, this::openAnnouncement);
+        setAdapter(adapter);
+        setOnRefreshListener(this::loadAnnouncements);
+        loadAnnouncements();
+        maybePromptHiwearLogin();
     }
 
-    @Override protected void onStart() {
-        super.onStart();
-        if (data == null) beginLoad();
+    /** 第一次进入公告页时弹窗询问是否登录 HiWear（只问一次，选「暂不」也不再重复打扰）。 */
+    private void maybePromptHiwearLogin() {
+        if (!HiwearAuth.shouldPromptLoginOnFirstVisit()) return;
+        HiwearAuth.markLoginPromptShown();
+        new AdaptiveDialog.Builder(this)
+                .setTitle("登录 HiWear")
+                .setMessage("登录 HiWear 后可以给公告点赞，还能下载需要账号权限的附件。是否现在登录？")
+                .setPositiveButton("去登录", (dialog, which) ->
+                        startActivity(new Intent(this, HiwearProfileActivity.class)))
+                .setNegativeButton("暂不", null)
+                .show();
     }
 
-    @Override protected void onStop() {
-        HiwearAnnouncementApi.Cancellation old = current;
-        current = null;
-        if (old != null) {
-            old.markCancelled();
-            CenterThreadPool.run(old::cancelTransport);
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 弹窗/详情页可能改了已读状态或点赞状态，回来时刷新列表标记
+        if (adapter != null) {
+            adapter.setReadKeys(HiwearAnnouncementManager.readKeys());
+            updateTitle();
         }
-        super.onStop();
     }
 
-    private void beginLoad() {
-        if (current != null) return;
-        HiwearAnnouncementApi.Cancellation request = new HiwearAnnouncementApi.Cancellation();
-        current = request;
-        data = null;
-        loadButton.setEnabled(false);
-        attachmentActions.removeAllViews();
-        body.setText("正在匿名加载公告…");
-        offset = 0;
-        CenterThreadPool.run(() -> {
-            HiwearAnnouncementApi.Result result = null;
-            try {
-                result = HiwearAnnouncementApi.fetch(request);
-            } catch (Exception ignored) {
-                // A busy manual or automatic reader never starts a second request.
+    /**
+     * 左滑进入「我的」页：横向位移够大且纵向几乎没动才算左滑，
+     * 纵向滚动中途立刻放弃追踪，避免列表滚动时误触发。
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            // 新手势开始：上一轮若因系统吞掉 UP/CANCEL 残留了 handled，这里必须复位
+            swipeHandled = false;
+            swipeStartX = ev.getX();
+            swipeStartY = ev.getY();
+            // qookie 快捷面板展开时本页不抢手势，让基类先处理面板外左滑/收起
+            boolean fromRightEdge = ev.getX() >= getResources().getDisplayMetrics().widthPixels * 0.80f;
+            swipeAllowed = !isQuickPanelShowing();
+            if (swipeAllowed && fromRightEdge && SharedPreferencesUtil.getBoolean(
+                    SharedPreferencesUtil.QOOKIE_QUICK_ENABLE, false)) {
+                swipeAllowed = false;
             }
-            final HiwearAnnouncementApi.Result ready = result;
-            CenterThreadPool.runOnUiThread(() -> {
-                if (request != current || isFinishing() || isDestroyed()) return;
-                current = null;
-                loadButton.setEnabled(true);
-                if (ready == null) body.setText("加载失败或正在检查，请手动重试。");
-                else render(ready);
-            });
-        });
-    }
-
-    private void action(String text, Runnable run) {
-        MaterialButton button = new MaterialButton(this);
-        button.setAllCaps(false);
-        button.setSingleLine(false);
-        button.setEllipsize(null);
-        button.setTextSize(12);
-        button.setText(text);
-        button.setOnClickListener(v -> run.run());
-        attachmentActions.addView(button, -1, -2);
-    }
-
-    private void top() {
-        findViewById(R.id.hiwear_announcement_scroll).scrollTo(0, 0);
-    }
-
-    private void render(HiwearAnnouncementApi.Result result) {
-        if (zoom != null) zoom.reset();
-        zoom = null;
-        data = result;
-        attachmentActions.removeAllViews();
-        loadButton.setText("刷新公告");
-        int unread = 0;
-        for (HiwearAnnouncement item : data.announcements)
-            if (HiwearAnnouncementManager.unread(item)) unread++;
-        int count = data.announcements.size();
-        body.setText(count == 0 ? "近期没有符合格式的公告" :
-                "未读 " + unread + " / " + count + (data.limited ? " · 仅近期" : ""));
-        if (offset > 0) action("上一页", () -> { offset -= PAGE; render(data); });
-        for (int i = offset; i < Math.min(offset + PAGE, count); i++) {
-            HiwearAnnouncement item = data.announcements.get(i);
-            action((HiwearAnnouncementManager.unread(item) ? "未读 · " : "") + item.title
-                    + "\n" + item.type + " · 赞 " + item.likes + " · 附件 " + item.attachmentCount,
-                    () -> detail(item));
+            swipeTracking = swipeAllowed;
         }
-        if (offset + PAGE < count) action("下一页", () -> { offset += PAGE; render(data); });
-        top();
-    }
-
-    private void detail(HiwearAnnouncement item) {
-        attachmentActions.removeAllViews();
-        loadButton.setText("返回列表");
-        body.setText(item.title + "\n论坛作者：" + item.authorName + "\n" + item.toDetailText());
-        zoom = new AnnouncementTextZoom(body);
-        action("放大文字", zoom::zoomIn);
-        action("缩小文字", zoom::zoomOut);
-        action("查看原文", () -> original(item.postId));
-        if (HiwearAccountActivity.canOpenNotice(item))
-            action("附件与点赞", () -> startActivity(HiwearAccountActivity.openNotice(this, item)));
-        action("标记已读并返回", () -> {
-            if (!hasWindowFocus() || isFinishing() || isDestroyed()) return;
-            HiwearAnnouncementManager.read(item);
-            render(data);
-        });
-        top();
-    }
-
-    private void original(long post) {
-        String url = "https://bbs.hiwear.net/posts/" + post + "/";
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (android.content.ActivityNotFoundException | SecurityException absent) {
-            ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            clipboard.setPrimaryClip(ClipData.newPlainText("HiWear", url));
-            android.widget.Toast.makeText(this, "已复制原文链接", android.widget.Toast.LENGTH_SHORT).show();
+        if (swipeHandled) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) swipeHandled = false;
+            return true;
         }
-    }
-
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (zoom != null && zoom.onTouchEvent(event)) {
-            if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
-                MotionEvent cancel = MotionEvent.obtain(event);
+        if (action == MotionEvent.ACTION_MOVE && swipeTracking && swipeAllowed) {
+            float dx = swipeStartX - ev.getX(); // 向左滑为正
+            float dy = Math.abs(ev.getY() - swipeStartY);
+            if (dx > swipeMinX && dy < swipeMaxY && dx > dy * 1.5f) {
+                swipeTracking = false;
+                swipeHandled = true;
+                // 已收到 DOWN 的列表/卡片需要一次 CANCEL 才会清掉按下态，不能直接吞后续事件
+                MotionEvent cancel = MotionEvent.obtain(ev);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(cancel);
                 cancel.recycle();
+                openProfile();
+                return true;
             }
-            return true;
+            if (dy > swipeCancelY) swipeTracking = false;
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            swipeTracking = false;
         }
-        return super.dispatchTouchEvent(event);
+        return super.dispatchTouchEvent(ev);
     }
 
-    @Override public void onBackPressed() {
-        if (zoom != null) render(data);
-        else super.onBackPressed();
+    /** 左滑打开「我的」页。 */
+    private void openProfile() {
+        startActivity(new Intent(this, HiwearProfileActivity.class));
+    }
+
+    private void loadAnnouncements() {
+        if (loading) return;
+        loading = true;
+        setRefreshing(true);
+        CenterThreadPool.run(() -> {
+            try {
+                List<HiwearAnnouncement> list = HiwearAnnouncementApi.fetchAnnouncements();
+                HiwearAnnouncementManager.recordFetchSuccess();
+                HiwearAnnouncementManager.syncMinorNotices(list);
+                runOnUiThread(() -> {
+                    loading = false;
+                    busyRetries = 0;
+                    if (isFinishing() || isDestroyed()) return;
+                    announcements.clear();
+                    announcements.addAll(list);
+                    adapter.setReadKeys(HiwearAnnouncementManager.readKeys());
+                    updateTitle();
+                    setRefreshing(false);
+                    if (announcements.isEmpty()) showEmptyView("暂无公告");
+                    else hideEmptyView();
+                });
+            } catch (Exception e) {
+                if (HiwearAnnouncementApi.isBusyError(e) && busyRetries < MAX_BUSY_RETRIES) {
+                    // 自动检查（菜单/推荐页前台触发）正在拉公告：等它结束再加载，不算失败也不弹提示
+                    busyRetries++;
+                    loadHandler.postDelayed(() -> {
+                        loading = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        loadAnnouncements();
+                    }, BUSY_RETRY_DELAY_MS);
+                    return;
+                }
+                Logu.e("announcement", "公告列表加载失败：" + e);
+                runOnUiThread(() -> {
+                    loading = false;
+                    busyRetries = 0;
+                    if (isFinishing() || isDestroyed()) return;
+                    setRefreshing(false);
+                    if (announcements.isEmpty()) {
+                        String hint = "公告加载失败，下拉重试";
+                        if (!HiwearAnnouncementManager.autoCheckEnabled()) {
+                            hint += "\n自动检查已暂停，可在 设置 > 通知与后台 重新开启";
+                        }
+                        showEmptyView(hint);
+                    }
+                    else MsgUtil.showMsg("公告加载失败，请稍后重试");
+                });
+            }
+        });
+    }
+
+    private void openAnnouncement(HiwearAnnouncement announcement) {
+        if (announcement == null) return;
+        // 沿用 #284 的显式确认口径：打开详情不自动记读，在详情页点「标记已读」才写入。
+        MsgUtil.showText(announcement);
+    }
+
+    private void updateTitle() {
+        Set<String> readKeys = HiwearAnnouncementManager.readKeys();
+        int unread = 0;
+        for (HiwearAnnouncement item : announcements) {
+            if (item != null && !readKeys.contains(item.readKey())) unread++;
+        }
+        setPageName(unread > 0 ? "公告（" + unread + " 条未读）" : "公告");
     }
 }

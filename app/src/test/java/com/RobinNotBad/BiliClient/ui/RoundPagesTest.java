@@ -117,34 +117,79 @@ public class RoundPagesTest {
                     .code(200).message("fixture").body(okhttp3.ResponseBody.create(
                             okhttp3.MediaType.parse("application/json"), response)).build();
         }).build());
-        try (var controller = Robolectric.buildActivity(HiwearAnnouncementListActivity.class, launch).create()) {
-            // Run just the list's explicit load under the synthetic transport. Other jobs remain inert.
+        var listController = Robolectric.buildActivity(HiwearAnnouncementListActivity.class, launch);
+        try (listController) {
+            // fork 列表在 onCreate 就发起加载：capture 必须在 create 之前开启。
             Offline.capture = true;
-            controller.start();
+            listController.create();
+            listController.start();
             Offline.capture = false;
-            controller.resume().visible();
-            assertEquals(1, Offline.loads.size());
-            Offline.loads.remove().run();
+            listController.resume().visible();
+            while (!Offline.loads.isEmpty()) Offline.loads.remove().run();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
-            HiwearAnnouncementListActivity page = controller.get();
-            android.widget.LinearLayout rows = page.findViewById(R.id.hiwear_announcement_attachment_actions);
-            assertEquals(1, rows.getChildCount());
-            assertTrue(((TextView) rows.getChildAt(0)).getText().toString().contains("未读 · 合成标题"));
-            rows.getChildAt(0).performClick();
-            TextView body = page.findViewById(R.id.hiwear_announcement_body);
-            assertTrue(body.getText().toString().contains("论坛作者：Qcumber100"));
-            float before = body.getTextSize();
-            rows.getChildAt(0).performClick();
-            assertTrue(body.getTextSize() > before);
-            rows.getChildAt(2).performClick();
-            Intent original = Shadows.shadowOf(page).getNextStartedActivity();
-            assertEquals("https://bbs.hiwear.net/posts/42/", original.getDataString());
-            assertTrue("no implicit read on detail entry", !prefs.contains("hiwear_notice_read"));
+            HiwearAnnouncementListActivity page = listController.get();
+            RecyclerView list = page.recyclerView;
+            assertTrue("announcement list rendered", list != null && list.getAdapter() != null);
+            assertEquals(1, list.getAdapter().getItemCount());
+            RecyclerView.ViewHolder row = list.getAdapter().onCreateViewHolder(list, 0);
+            ((RecyclerView.Adapter) list.getAdapter()).onBindViewHolder(row, 0);
+            assertEquals(View.VISIBLE, row.itemView.findViewById(R.id.unread_tag).getVisibility());
+            View card = row.itemView.findViewById(R.id.cardView);
+            card.performClick();
+            Intent detail = Shadows.shadowOf(page).getNextStartedActivity();
+            assertEquals(com.RobinNotBad.BiliClient.activity.ShowTextActivity.class.getName(),
+                    detail.getComponent().getClassName());
+            com.RobinNotBad.BiliClient.model.HiwearAnnouncement shown =
+                    (com.RobinNotBad.BiliClient.model.HiwearAnnouncement)
+                            detail.getSerializableExtra("hiwear_announcement");
+            assertTrue(shown != null && shown.postId == 42L);
+            assertTrue("no implicit read on detail entry",
+                    !com.RobinNotBad.BiliClient.util.HiwearAnnouncementManager.isRead(shown));
+            try (var detailController = Robolectric.buildActivity(
+                    com.RobinNotBad.BiliClient.activity.ShowTextActivity.class, detail).setup()) {
+                com.RobinNotBad.BiliClient.activity.ShowTextActivity detailPage = detailController.get();
+                TextView body = detailPage.findViewById(R.id.textView);
+                assertTrue(body.getText().toString().contains("公告编号：T"));
+                float before = body.getTextSize();
+                com.google.android.material.button.MaterialButton zoomIn = findButton(detailPage.getWindow().getDecorView(), "放大文字");
+                assertTrue("zoom control present", zoomIn != null);
+                zoomIn.performClick();
+                assertTrue(body.getTextSize() > before);
+                com.google.android.material.button.MaterialButton original = findButton(detailPage.getWindow().getDecorView(), "查看原文");
+                assertTrue("original control present", original != null);
+                original.performClick();
+                Intent web = Shadows.shadowOf(detailPage).getNextStartedActivity();
+                assertEquals("https://bbs.hiwear.net/posts/42/", web.getDataString());
+                assertTrue("still unread before explicit confirm",
+                        !com.RobinNotBad.BiliClient.util.HiwearAnnouncementManager.isRead(shown));
+                com.google.android.material.button.MaterialButton read = findButton(detailPage.getWindow().getDecorView(), "标记已读");
+                assertTrue("explicit read control present", read != null);
+                read.performClick();
+                assertTrue("explicit confirm marks read",
+                        com.RobinNotBad.BiliClient.util.HiwearAnnouncementManager.isRead(shown));
+            }
         } finally {
             Offline.capture = false;
             Offline.loads.clear();
             client.set(null, previousClient);
         }
+    }
+
+    private static com.google.android.material.button.MaterialButton findButton(View root, String text) {
+        if (root instanceof com.google.android.material.button.MaterialButton
+                && root.getResources() != null) {
+            CharSequence label = ((android.widget.TextView) root).getText();
+            if (label != null && text.equals(label.toString()))
+                return (com.google.android.material.button.MaterialButton) root;
+        }
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                com.google.android.material.button.MaterialButton found = findButton(group.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     @Test
