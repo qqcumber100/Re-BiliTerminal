@@ -2,7 +2,6 @@ package com.RobinNotBad.BiliClient.activity.announcement;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -11,71 +10,24 @@ import android.widget.TextView;
 
 import androidx.test.core.app.ApplicationProvider;
 
-import com.RobinNotBad.BiliClient.model.HiwearAnnouncement;
-import com.RobinNotBad.BiliClient.util.HiwearLikeStore;
 
-import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
-/** 公告交互口径：原文地址、点赞按钮文案与点赞状态覆盖、正文缩放范围。 */
 @RunWith(RobolectricTestRunner.class)
 public class HiwearAnnouncementInteractionTest {
 
-    @After
-    public void tearDown() {
-        HiwearLikeStore.clear();
-    }
-
-    @Test
-    public void originalUrlPointsToFloorOrFallsBackToTopic() {
-        HiwearAnnouncement a = new HiwearAnnouncement();
-        a.topicId = 6055L;
-        a.postId = 34807L;
-        assertEquals("https://bbs.hiwear.net/posts/34807/", a.originalUrl());
-
-        a.postId = 0L;
-        assertEquals("https://bbs.hiwear.net/threads/6055/", a.originalUrl());
-
-        a.topicId = 0L;
-        assertEquals("", a.originalUrl());
-    }
-
-    @Test
-    public void likeLabelReflectsCountAndLikedState() {
-        HiwearAnnouncement a = new HiwearAnnouncement();
-        a.postId = 34807L;
-        a.likeCount = 0;
-        a.isLiked = false;
-        assertEquals("点赞", HiwearAnnouncementViews.likeLabel(a));
-
-        a.likeCount = 3;
-        assertEquals("点赞（3）", HiwearAnnouncementViews.likeLabel(a));
-
-        a.isLiked = true;
-        assertEquals("已赞（3）", HiwearAnnouncementViews.likeLabel(a));
-        // 未登录时不显示账号态的「已赞」
-        assertEquals("点赞（3）", HiwearAnnouncementViews.likeLabel(a, false));
-    }
-
-    @Test
-    public void likeStoreOverridesStaleAnnouncementValues() {
-        HiwearAnnouncement a = new HiwearAnnouncement();
-        a.postId = 34807L;
-        a.likeCount = 1;
-        a.isLiked = false;
-
-        HiwearLikeStore.record(34807L, true, 2);
-        assertEquals("已赞（2）", HiwearAnnouncementViews.likeLabel(a));
-        assertTrue(HiwearLikeStore.isLiked(34807L, false));
-        assertEquals(2, HiwearLikeStore.likeCount(34807L, 1));
-        // 公告对象本身不被覆盖，列表显示以 store 为准
-        assertFalse(a.isLiked);
-
-        HiwearLikeStore.clear();
-        assertNull(HiwearLikeStore.get(34807L));
-        assertEquals("点赞（1）", HiwearAnnouncementViews.likeLabel(a));
+    @Test public void missingBrowserCopiesOnlyCanonicalPostLink() {
+        Context context = new android.content.ContextWrapper(ApplicationProvider.getApplicationContext()) {
+            @Override public void startActivity(android.content.Intent intent) {
+                throw new android.content.ActivityNotFoundException();
+            }
+        };
+        HiwearAnnouncementListActivity.original(context, 42);
+        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                context.getSystemService(Context.CLIPBOARD_SERVICE);
+        assertEquals("https://bbs.hiwear.net/posts/42/", clipboard.getPrimaryClip().getItemAt(0).getText());
     }
 
     @Test

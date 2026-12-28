@@ -64,6 +64,13 @@ public class SettingLaboratoryActivity extends GroupedSettingsActivity {
                 "每一格表冠放大/缩小的倍数。默认 1.08；越接近 1 越细腻，越大越快。填 0 表示用默认值", "0"));
 
         sectionList.add(new SettingSection("title", "播放器", "", "", ""));
+        sectionList.add(new SettingSection("switch", "长视频分段加载（非 DASH）",
+                SharedPreferencesUtil.SINGLE_FILE_SEGMENT_LOAD,
+                "针对没有使用 DASH 的单文件长视频（旧的 mp4/flv 直链）：把文件按 256KB 分段，"
+                        + "经本地代理边下边播并提前并行预取后续分段，同时优先预取文件尾部，"
+                        + "起播更快、拖动后也能直接命中已下载分段。"
+                        + "关闭：回到原策略（播放器请求整段透传，不分段预取）。默认打开。",
+                "true"));
         sectionList.add(new SettingSection("switch", "强制横屏（软件旋屏）", "dev_player_rotate_software",
                 "系统旋屏在部分设备（如小米手表）上会显示不全、或某些分辨率下根本横不过来时打开："
                         + "播放器改为把画面自己旋转 90°，并自动切到 TextureView。"
@@ -77,6 +84,12 @@ public class SettingLaboratoryActivity extends GroupedSettingsActivity {
                 "在互动视频播放时，在左侧倍速按钮上方显示调试按钮，可以查看和修改互动视频的变量", "false"));
 
         sectionList.add(new SettingSection("title", "短视频", "", "", ""));
+        sectionList.add(new SettingSection("switch", "增强短视频加载策略（Fork）",
+                SharedPreferencesUtil.SHORT_VIDEO_FORK_POLICY,
+                "打开：使用 Fork 的短视频策略——所有设备优先经本地代理取流，并跟随官方 CDN 的 HTTPS 镜像跳转，"
+                        + "复用 CDN 长连接，起播更快、弱网/老设备上显著减少卡在“正在加载”的情况。"
+                        + "关闭：回到上游策略（Android 6.0 以下先 native 直连，跳转仅允许 B 站域名）。默认打开。",
+                "true"));
         sectionList.add(new SettingSection("switch", "预缓冲下一条（实验）", "short_video_prebuffer",
                 "在后台提前把下一条短视频 prepare 好，翻页即起播（正常情况下也会预取播放地址，"
                         + "此开关只是额外加一层缓冲）。注意：手表等低配设备同时跑两个硬解实例可能吃力，"

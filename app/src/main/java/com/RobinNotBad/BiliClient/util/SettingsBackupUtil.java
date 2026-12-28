@@ -88,11 +88,7 @@ public final class SettingsBackupUtil {
             // WBI 签名缓存密钥
             "wbi_mixin_key",
             // 设备指纹（本质是随请求发送的 Cookie 字段；换设备也不应沿用）
-            "_uuid", "buvid3", "buvid4", "buvid_fp", "b_lsid", "b_nut", "app_buvid",
-            // HiWear 会话 Cookie（旧版曾存 SP，现已迁到 no_backup）与账号身份/资料缓存
-            "hiwear_login_cookies", "hiwear_login_username", "hiwear_login_user_id",
-            "hiwear_login_icon_url", "hiwear_login_display_text",
-            "hiwear_login_post_count", "hiwear_login_registration_time", "hiwear_login_trophy_points"
+            "_uuid", "buvid3", "buvid4", "buvid_fp", "b_lsid", "b_nut", "app_buvid"
     };
 
     /** 导出到公开目录 {@code 0/bilibili/备份}，返回文件；失败返回 null。 */
@@ -386,7 +382,9 @@ public final class SettingsBackupUtil {
             "round_15_migration_applied", "round_legacy_padding_applied", "save_ban_gallery",
             "save_path_pictures", "save_path_video", "screen_center_gap_dp", "search_bgm_source", "search_category_sort",
             "search_default_content_enable", "search_hot_enable", "search_suggestions_enable",
-            "setup", "share_exp_aids", "share_exp_day", "short_video_prebuffer", "snackbar_enable",
+            "setup", "share_exp_aids", "share_exp_day", "short_video_prebuffer",
+            SharedPreferencesUtil.SHORT_VIDEO_FORK_POLICY, "snackbar_enable",
+            SharedPreferencesUtil.SINGLE_FILE_SEGMENT_LOAD,
             "splash_new_ui", "splash_wait_requests", "tags_enable", "terminal_update_pkg",
             "time_center_title", "titlebar_fade", "topbar_refresh_enable", "ui_anim_scale",
             "ui_card_color", "ui_card_radius", "ui_card_stroke", "ui_disable_animation",
@@ -394,7 +392,7 @@ public final class SettingsBackupUtil {
             "ui_rotatory_sensitivity",
             "ui_rotatory_image_zoom", "ui_rotatory_image_zoom_step", "ui_rotatory_recycler",
             "ui_rotatory_scroll", "ui_rotatory_video_zoom", "ui_rotatory_video_zoom_step",
-            "ui_splashtext", "update_check_on_start", "usage_stats_enable", "usage_stats_last_day",
+            "ui_splashtext", "hiwear_announcement_auto_check", "update_check_on_start", "usage_stats_enable", "usage_stats_last_day",
             "video_summary_note_enable", "wbi_mixin_key",
             //以下为定义在别的类常量里、同样被 SP 读写使用的键（第二遍扫描补漏）
             "account_list", "app_buvid", "audio_progress_state", "bg_image_dim", "bg_image_enable", "bg_image_fit",
@@ -429,12 +427,7 @@ public final class SettingsBackupUtil {
             "refresh_scroll_button_enable", "screen_center_scroll_enable", "screen_keep_on_enable", "page_echo_tips_enable",
             //上游主线新增、此前白名单漏收的设置键（导出写出但导入被误判非法跳过）
             "download_mp4_resume", "menu_private_dnd", "player_hide_play_button",
-            "title_navigation_mode", "update_log_seen_code",
-            //HiWear 公告已读/提醒状态（非凭据；凭据类在 SENSITIVE_KEYS 默认剔除）
-            "hiwear_login_prompt_shown", "hiwear_announcement_last_check_ms",
-            "hiwear_announcement_last_attempt_ms", "hiwear_announcement_read_key",
-            "hiwear_announcement_read_keys", "hiwear_announcement_fail_count",
-            "hiwear_announcement_minor_keys"
+            "title_navigation_mode", "update_log_seen_code"
     ));
 
     /** 动态拼接键：以这些前缀开头的键也有效（如 bangumi_follow_<aid>、l0~lN 崩溃栈）。 */
@@ -445,7 +438,7 @@ public final class SettingsBackupUtil {
     // HiWear session, device trust and account identity are never transferable, even in
     // an explicit Bilibili account backup. Also covers values left by preview builds.
     private static boolean isHiwearDeviceOnly(String key) {
-        return key != null && key.startsWith("hiwear_login_");
+        return key != null && (key.startsWith("hiwear_login_") || key.startsWith("hiwear_notice_"));
     }
 
     /** 备份内部元数据键，允许导入（在循环里另行处理，不写普通值）。包可见供护栏测试调用。 */

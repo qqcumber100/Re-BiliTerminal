@@ -5,6 +5,7 @@ import android.content.Context;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.ScrollView;
 
 import androidx.annotation.RequiresApi;
@@ -33,11 +34,11 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
  * onStart 统一 {@link #applyFromRoot(View)}，只作用于垂直列表（横向/嵌套横滑不参与）。
  * 屏幕正中关闭时还原到原始 padding，开关切换即时生效。
  *
- * <p>③ 自愈（测27）：数据异步加载的页面，首次布局时列表往往是空的、卡片高度只能估算，
- * 而旧版一次性算完就撤掉监听，导致「有时滚不到正中」。
- * 本版改为常驻的 OnLayoutChangeListener + AdapterDataObserver：数据到达、卡片高度稳定、
- * 顶栏布局变化后都会重算；重算以「上一次实际施加的 padding」为基准做幂等判断，
- * 值未变则不 setPadding，避免 setPadding 触发的下一次布局再次重算形成死循环。
+ * <p>③ 静态内嵌（固定内缩不再等首帧布局后再补）：固定内缩与卡片高度、数据条数无关，
+ * 在 apply 时直接写进 padding，首帧就按内嵌留白布局，避免 RecyclerView 布局后改 padding
+ * 把新增的顶部留白吸收成滚动偏移（表现为快速滚到顶/底时内缩空白缺失或只露一部分）。
+ * 只有圆屏安全区（依赖列表宽度/位置）与外部改写 padding/clip 需要校正，由布局/滚动监听兜底；
+ * 重算以「上一次实际施加的 padding」为基准做幂等判断，值未变则不 setPadding，避免布局死循环。
  *
  * <p>幂等：效果前的原始 padding 存 {@code R.id.screen_center_original_padding}，
  * 原始裁剪模式存 {@code R.id.screen_center_original_clip}，重复调用从原始值重算，不累加；
@@ -189,29 +190,88 @@ public final class ScreenCenterScroll {
     }
 
     /**
-     * 应用统一 padding：屏幕正中。
+     * 应用统一 padding：列表上下固定内缩 / 圆屏安全内缩。
      *
-     * <p>常驻布局监听为主、适配器数据变化监听为辅：数据迟到、卡片高度稳定、顶栏重排后都会重算。
-     * 监听对象存 tag，非 null 即已挂，重复调用只触发一次即时重算。
+     * <p>固定内缩在首帧布局前就静态写入 padding；布局监听只负责圆屏宽度/位置变化与
+     * 外部改写后的校正，不再观察 adapter，也不依赖首帧预绘制再补内缩。
      */
     public static void apply(final RecyclerView list) {
         if (list == null) return;
+        primeFixedInset(list);
         installListeners(list);
         recompute(list);
-        //adapter 常在 apply() 之后才 setAdapter；下一帧补挂数据观察并重算一次，
-        //兜住「setAdapter 未触发布局回调」这一情形（评论详情/图文详情均为先 apply 后 setAdapter）
-        list.post(() -> recompute(list));
-        //首帧绘制前 itemView 已完成测量，此时用真实卡片高度再重算一次。兜住这一失效场景：
-        //apply() 时 item 尚未布局 → 只能按 40% 估算 → 之后 item 高度稳定但 RecyclerView 边界
-        //未变、布局回调不触发 → 首项停在估算位置（表现为「有时滚不到正中」）。
-        scheduleFirstPreDraw(list, () -> recompute(list));
+    }
+
+    /**
+     * 在首次布局前就把固定内缩写进 RecyclerView padding（静态内嵌）。
+     *
+     * <p>旧流程要等到首帧布局完成后才按列表宽高/圆屏几何写 padding；RecyclerView
+     * 在布局后改 padding 会锚定已有子项位置，把新增的顶部内缩吸收成滚动偏移，
+     * 表现为顶部空白不显示、快速滚动到边缘时空白只出现一部分。固定内缩与列表尺寸无关，
+     * 可以在列表已有 LayoutManager 时提前写入，首帧就按内嵌空白布局。
+     */
+    private static void primeFixedInset(RecyclerView list) {
+        if (!isVerticalList(list)) return;
+        if (!shouldInset(list.getContext())) return;
+        int[] original = originalPadding(list);
+        int gap = gapPixels(list.getResources());
+        int inset = fixedInsetPadding(gap);
+        applyPadding(list, original, inset, inset, inset > 0);
     }
 
     /** A page can require round-edge reachability even when center scrolling is switched off. */
     public static void applyWithRoundEdge(RecyclerView list, int sideMarginPx) {
-        installListeners(list);
-        ((Listeners) list.getTag(R.id.screen_center_retry_count)).roundEdgeSideMargin = Math.max(0, sideMarginPx);
+        if (list == null) return;
+        Listeners listeners = installListeners(list);
+        listeners.roundEdgeSideMargin = Math.max(0, sideMarginPx);
         apply(list);
+    }
+
+    /** 首次布局前把 ScrollView 的固定内缩也静态写入 padding（与列表同一口径）。 */
+    private static void primeFixedScrollInset(ViewGroup scroll, ScrollHolder holder) {
+        if (scroll == null || holder == null || !isScrollContainer(scroll)) return;
+        if (!shouldInset(scroll.getContext())) return;
+        int gap = gapPixels(scroll.getResources());
+        int inset = fixedInsetPadding(gap);
+        int top = holder.bottomOnly ? bottomOnlyTopPadding() : inset;
+        int bottom = holder.bottomOnly ? bottomOnlyPadding(gap) : inset;
+        applyPadding(scroll, originalPadding(scroll), top, bottom, top > 0 || bottom > 0);
+    }
+
+    /**
+     * 统一接管圆屏首尾滚动余量：RecyclerView / ScrollView 都并入同一个 padding 管理者，
+     * 不再由 BaseActivity 额外挂一个 setPadding 监听器与内缩互相覆盖。
+     *
+     * @return true 表示该容器类型受支持并已交给统一管理；false 时调用方走旧兜底
+     */
+    public static boolean applyRoundEdge(ViewGroup list, int sideMarginPx) {
+        if (list == null) return false;
+        int side = Math.max(0, sideMarginPx);
+        if (list instanceof RecyclerView) {
+            RecyclerView rv = (RecyclerView) list;
+            Listeners listeners = installListeners(rv);
+            listeners.roundEdgeSideMargin = side;
+            primeFixedInset(rv);
+            recompute(rv);
+            return true;
+        }
+        if (isScrollContainer(list)) {
+            ScrollHolder holder = currentScrollHolder(list);
+            if (holder == null) {
+                // API 19 下按 XML 默认裁剪开始（与 detail scroller 同一口径）
+                holder = installScrollHolder(list, false,
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP);
+            }
+            holder.roundEdgeSideMargin = side;
+            primeFixedScrollInset(list, holder);
+            recomputeScrollView(list, holder);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isScrollContainer(ViewGroup view) {
+        return view instanceof ScrollView || view instanceof NestedScrollView;
     }
 
     static int insetWithEdgeMinimum(int original, int centerInset, int edgeMinimum) {
@@ -219,95 +279,115 @@ public final class ScreenCenterScroll {
     }
 
     /**
-     * 首帧绘制前重算一次并自行摘除监听（一次性，不常驻，无性能/震荡开销）。
-     * preDraw 一定发生在 measure/layout 之后，能拿到真实的子项高度与屏幕位置。
+     * 计算圆屏首尾圆弧所需的额外上下内边距（不含容器原始 padding）。
+     *
+     * <p>顶部让首项落到内接圆上边界，底部按屏幕底部安全区留白；只依赖列表顶边、宽度与屏幕尺寸，
+     * 不依赖列表当前高度，避免加载更多提示条等高度变化导致内缩距离来回跳动。列表画面过矮、
+     * 内缩会把可视区域压没时按比例收口，而不是把整段圆屏几何直接丢弃回退到固定内缩。
      */
-    private static void scheduleFirstPreDraw(final View host, final Runnable recompute) {
-        android.view.ViewTreeObserver vto = host.getViewTreeObserver();
-        if (vto == null || !vto.isAlive()) return;
-        final android.view.ViewTreeObserver.OnPreDrawListener[] holder =
-                new android.view.ViewTreeObserver.OnPreDrawListener[1];
-        holder[0] = () -> {
-            recompute.run();
-            android.view.ViewTreeObserver cur = host.getViewTreeObserver();
-            if (cur.isAlive()) cur.removeOnPreDrawListener(holder[0]);
-            return true;
-        };
-        vto.addOnPreDrawListener(holder[0]);
+    static int[] resolveRoundEdgePadding(int originalTop, int originalBottom,
+                                         int fixedTop, int fixedBottom, int inset,
+                                         int listTop, int listHeight) {
+        int top = insetWithEdgeMinimum(originalTop, fixedTop, inset - listTop);
+        int bottom = insetWithEdgeMinimum(originalBottom, fixedBottom, inset);
+        int maxAdded = Math.max(0, listHeight - originalTop - originalBottom - 1);
+        int total = top + bottom;
+        if (total > maxAdded) {
+            if (total <= 0 || maxAdded <= 0) return new int[]{0, 0};
+            top = (int) ((long) top * maxAdded / total);
+            bottom = maxAdded - top;
+        }
+        return new int[]{top, bottom};
     }
 
-    /** 挂常驻监听（幂等）：布局变化 + 适配器数据变化都触发重算。 */
-    private static void installListeners(final RecyclerView list) {
-        if (list.getTag(R.id.screen_center_retry_count) instanceof Listeners) return;
+    /** 挂监听（幂等）：布局/窗口变化时校正内缩；滚动中仅在 padding/clip 被外部改写时自愈。 */
+    private static Listeners installListeners(final RecyclerView list) {
+        Object existing = list.getTag(R.id.screen_center_retry_count);
+        if (existing instanceof Listeners) return (Listeners) existing;
         Listeners listeners = new Listeners(list);
         list.setTag(R.id.screen_center_retry_count, listeners);
         list.addOnLayoutChangeListener(listeners.layoutListener);
-        attachAdapterObserver(list, listeners);
+        list.addOnScrollListener(listeners.scrollListener);
+        return listeners;
     }
 
-    /**
-     * 把数据变化监听挂到当前 adapter 上。列表在 onCreate 时常无 adapter（异步加载），
-     * 因此每次重算都尝试补挂一次：adapter 换了就退订旧的、订阅新的。
-     */
-    private static void attachAdapterObserver(RecyclerView list, Listeners listeners) {
-        RecyclerView.Adapter<?> adapter = list.getAdapter();
-        if (adapter == null || adapter == listeners.observedAdapter) return;
-        if (listeners.observedAdapter != null) {
-            try {
-                listeners.observedAdapter.unregisterAdapterDataObserver(listeners.dataObserver);
-            } catch (Throwable ignored) {
-            }
-        }
-        listeners.observedAdapter = adapter;
-        try {
-            adapter.registerAdapterDataObserver(listeners.dataObserver);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** 持有 RecyclerView 的两类常驻监听，存进列表 tag 生命周期与列表一致，无额外泄漏。 */
+    /** 持有 RecyclerView 的常驻监听，存进列表 tag 生命周期与列表一致，无额外泄漏。 */
     private static final class Listeners {
         final RecyclerView list;
-        RecyclerView.Adapter<?> observedAdapter;
         int roundEdgeSideMargin = -1;
-        final Runnable recomputeRunnable;
+        boolean repairPosted;
+        boolean keepingBottom;
 
-        final View.OnLayoutChangeListener layoutListener = (v, l, t, r, b, ol, ot, or, ob) ->
-                recompute((RecyclerView) v);
+        final View.OnLayoutChangeListener layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> {
+            RecyclerView recyclerView = (RecyclerView) v;
+            recompute(recyclerView);
+            keepBottomEdgeOnHeightChange(recyclerView, ob - ot, b - t);
+        };
 
-        final RecyclerView.AdapterDataObserver dataObserver = new RecyclerView.AdapterDataObserver() {
+        /** 滚动中若 padding/裁剪被外部改写，下一帧自愈，避免内缩消失后内容被裁。 */
+        final RecyclerView.OnScrollListener scrollListener = new RecyclerView.OnScrollListener() {
             @Override
-            public void onChanged() {
-                schedule();
-            }
-
-            @Override
-            public void onItemRangeInserted(int positionStart, int itemCount) {
-                schedule();
-            }
-
-            @Override
-            public void onItemRangeRemoved(int positionStart, int itemCount) {
-                schedule();
-            }
-
-            @Override
-            public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
-                schedule();
+            public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                repairIfNeeded(recyclerView, Listeners.this);
             }
         };
 
         Listeners(RecyclerView list) {
             this.list = list;
-            this.recomputeRunnable = () -> recompute(list);
         }
+    }
 
-        /** 数据变化后 itemView 尚未布局，post 到下一帧再重算，拿到真实卡片高度。 */
-        private void schedule() {
-            if (!list.isAttachedToWindow()) return;
-            list.removeCallbacks(recomputeRunnable);
-            list.post(recomputeRunnable);
+    /**
+     * 页面底部「正在加载/没有更多」状态条显隐会改变列表高度；RecyclerView 在高度变化时
+     * 锚定首个可见项，原本贴底的末项会被新视口截掉一截，底部内缩空白看起来“只加载了一部分”。
+     * 若变矮前正好滚在底部，变矮后把列表重新贴底，让末尾内缩空白始终完整可见。
+     */
+    private static void keepBottomEdgeOnHeightChange(RecyclerView list, int oldHeight, int newHeight) {
+        if (oldHeight <= 0 || newHeight <= 0 || oldHeight == newHeight) return;
+        Object tag = list.getTag(R.id.screen_center_retry_count);
+        if (!(tag instanceof Listeners)) return;
+        Listeners listeners = (Listeners) tag;
+        if (listeners.keepingBottom) return;
+        if (!isVerticalList(list)) return;
+        RecyclerView.LayoutManager manager = list.getLayoutManager();
+        if (!(manager instanceof LinearLayoutManager)
+                || ((LinearLayoutManager) manager).getReverseLayout()
+                || ((LinearLayoutManager) manager).getStackFromEnd()) return;
+        RecyclerView.Adapter<?> adapter = list.getAdapter();
+        if (adapter == null || adapter.getItemCount() == 0 || list.getChildCount() == 0) return;
+        View last = list.getChildAt(list.getChildCount() - 1);
+        if (list.getChildAdapterPosition(last) != adapter.getItemCount() - 1) return;
+        int paddingBottom = list.getPaddingBottom();
+        int targetBottom = newHeight - paddingBottom;
+        int currentBottom = manager.getDecoratedBottom(last);
+        if (newHeight < oldHeight && currentBottom == oldHeight - paddingBottom) {
+            int dy = currentBottom - targetBottom;
+            if (dy <= 0) return;
+            listeners.keepingBottom = true;
+            try {
+                list.scrollBy(0, dy);
+            } finally {
+                listeners.keepingBottom = false;
+            }
         }
+    }
+
+    /** 检查当前实际 padding 是否仍是已施加目标；被改写就异步补回。 */
+    private static void repairIfNeeded(RecyclerView list, Listeners listeners) {
+        if (listeners.repairPosted || !list.isAttachedToWindow()) return;
+        int[] applied = (int[]) list.getTag(R.id.screen_center_applied);
+        if (applied == null) return;
+        boolean broken = list.getPaddingLeft() != applied[0]
+                || list.getPaddingTop() != applied[1]
+                || list.getPaddingRight() != applied[2]
+                || list.getPaddingBottom() != applied[3]
+                || list.getClipToPadding();
+        if (!broken) return;
+        listeners.repairPosted = true;
+        list.post(() -> {
+            listeners.repairPosted = false;
+            recompute(list);
+        });
     }
 
     /** 真正计算并施加 padding；以原始值为基准重算，值未变则不 setPadding（幂等、防布局死循环）。 */
@@ -317,10 +397,6 @@ public final class ScreenCenterScroll {
         if (!isVerticalList(list)) return;
 
         Object tag = list.getTag(R.id.screen_center_retry_count);
-        //每次重算都尝试补挂 adapter 观察：首个 apply() 时 adapter 往往还是 null（异步加载），
-        //setAdapter 之后靠这次补挂才能收到 notifyDataSetChanged；换 adapter 时也能退旧订新。
-        if (tag instanceof Listeners) attachAdapterObserver(list, (Listeners) tag);
-
         int[] original = originalPadding(list);
 
         int centerTop = 0;
@@ -332,7 +408,6 @@ public final class ScreenCenterScroll {
             centerBottom = fixedInsetPadding(gapPx);
         }
 
-        boolean centerTips = centerTop > 0 || centerBottom > 0;
         if (tag instanceof Listeners && ((Listeners) tag).roundEdgeSideMargin >= 0
                 && ScreenProfile.isRoundUi(list.getContext())) {
             ScreenProfile.Profile profile = ScreenProfile.current(list.getContext());
@@ -341,14 +416,12 @@ public final class ScreenCenterScroll {
             int width = Math.max(0, list.getWidth() - original[0] - original[2]
                     - 2 * ((Listeners) tag).roundEdgeSideMargin);
             int inset = RoundGeometry.verticalInsetForWidth(profile.widthPx, profile.heightPx, width);
-            int addTop = insetWithEdgeMinimum(original[1], centerTop, inset - location[1]);
-            int addBottom = insetWithEdgeMinimum(original[3], centerBottom,
-                    location[1] + list.getHeight() + inset - profile.heightPx);
-            if (original[1] + original[3] + addTop + addBottom < list.getHeight()) {
-                centerTop = addTop;
-                centerBottom = addBottom;
-            }
+            int[] round = resolveRoundEdgePadding(original[1], original[3], centerTop, centerBottom,
+                    inset, location[1], list.getHeight());
+            centerTop = round[0];
+            centerBottom = round[1];
         }
+        boolean centerTips = centerTop > 0 || centerBottom > 0;
         applyPadding(list, original, centerTop, centerBottom, centerTips);
     }
 
@@ -382,10 +455,51 @@ public final class ScreenCenterScroll {
             return;
         }
         if (!alreadyApplied) {
+            boolean recycler = list instanceof RecyclerView;
+            boolean scrollContainer = !recycler && isScrollContainer(list);
+            boolean anchoredStart = false;
+            boolean anchoredEnd = false;
+            int oldTop = list.getPaddingTop();
+            int oldBottom = list.getPaddingBottom();
+            if ((recycler || scrollContainer) && list.getWidth() > 0 && list.getHeight() > 0) {
+                if (recycler) {
+                    RecyclerView rv = (RecyclerView) list;
+                    RecyclerView.LayoutManager manager = rv.getLayoutManager();
+                    if (rv.getChildCount() > 0
+                            && manager instanceof LinearLayoutManager
+                            && ((LinearLayoutManager) manager).getOrientation()
+                            == LinearLayoutManager.VERTICAL
+                            && !((LinearLayoutManager) manager).getReverseLayout()
+                            && !((LinearLayoutManager) manager).getStackFromEnd()) {
+                        anchoredStart = !rv.canScrollVertically(-1);
+                        anchoredEnd = !rv.canScrollVertically(1);
+                    }
+                } else {
+                    anchoredEnd = !list.canScrollVertically(1);
+                }
+            }
             list.setClipToPadding(false);
             list.setPadding(targetLeft, targetTop, targetRight, targetBottom);
             list.setTag(R.id.screen_center_applied,
                     new int[]{targetLeft, targetTop, targetRight, targetBottom});
+            if (recycler) {
+                RecyclerView rv = (RecyclerView) list;
+                RecyclerView.LayoutManager manager = rv.getLayoutManager();
+                if (manager instanceof LinearLayoutManager) {
+                    LinearLayoutManager linear = (LinearLayoutManager) manager;
+                    if (anchoredStart && targetTop != oldTop) {
+                        // 贴着顶部时内缩变化：把首项重新锚到新内缩之下，否则新增留白会被滚动偏移吞掉
+                        linear.scrollToPositionWithOffset(0, 0);
+                    } else if (anchoredEnd && targetBottom != oldBottom) {
+                        // 贴着底部时内缩变化：同步滚到新底部，末尾留白不会只露出一截
+                        rv.scrollBy(0, targetBottom - oldBottom);
+                    }
+                }
+            } else if (scrollContainer && anchoredEnd
+                    && (targetTop != oldTop || targetBottom != oldBottom)) {
+                // ScrollView 顶部 padding 也会整体下移内容，贴底时要把上下变化一起补进滚动量
+                list.scrollBy(0, (targetTop - oldTop) + (targetBottom - oldBottom));
+            }
         }
         if (centerTips) attachTipsIfNeeded(list);
         else detachTips(list);
@@ -492,14 +606,12 @@ public final class ScreenCenterScroll {
         //撤掉常驻监听：开关关闭后不再需要重算，避免空转
         Object tag = list.getTag(R.id.screen_center_retry_count);
         if (tag instanceof Listeners) {
-            ((Listeners) tag).list.removeOnLayoutChangeListener(((Listeners) tag).layoutListener);
-            if (((Listeners) tag).observedAdapter != null) {
-                try {
-                    ((Listeners) tag).observedAdapter.unregisterAdapterDataObserver(
-                            ((Listeners) tag).dataObserver);
-                } catch (Throwable ignored) {
-                }
-            }
+            Listeners listeners = (Listeners) tag;
+            listeners.list.removeOnLayoutChangeListener(listeners.layoutListener);
+            listeners.list.removeOnScrollListener(listeners.scrollListener);
+            list.setTag(R.id.screen_center_retry_count, null);
+        } else if (tag instanceof ScrollHolder) {
+            detachScrollHolder((ScrollHolder) tag);
             list.setTag(R.id.screen_center_retry_count, null);
         }
         list.setTag(R.id.screen_center_original_padding, null);
@@ -581,29 +693,105 @@ public final class ScreenCenterScroll {
 
     private static void applyScrollViewImpl(final ViewGroup scroll, final boolean bottomOnly,
                                             boolean startsClipped) {
-        if (!(scroll instanceof ScrollView) && !(scroll instanceof NestedScrollView)) return;
+        if (!isScrollContainer(scroll)) return;
         // Other KitKat scrollers have no way to report their original clip flag.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP && !startsClipped) return;
+        ScrollHolder holder = installScrollHolder(scroll, bottomOnly, startsClipped);
+        primeFixedScrollInset(scroll, holder);
+        recomputeScrollView(scroll, holder);
+    }
+
+    private static final class ScrollHolder {
+        final ViewGroup scroll;
+        final boolean bottomOnly;
+        int roundEdgeSideMargin = -1;
+        boolean repairPosted;
+        ViewTreeObserver watchedObserver;
+        final View.OnLayoutChangeListener layoutListener;
+
+        final ViewTreeObserver.OnScrollChangedListener scrollChangedListener;
+
+        ScrollHolder(ViewGroup scroll, boolean bottomOnly) {
+            this.scroll = scroll;
+            this.bottomOnly = bottomOnly;
+            this.scrollChangedListener = () -> repairScrollIfNeeded(this.scroll, this);
+            this.layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> {
+                ScrollHolder current = currentScrollHolder((ViewGroup) v);
+                if (current != null) recomputeScrollView((ViewGroup) v, current);
+            };
+        }
+    }
+
+    private static ScrollHolder currentScrollHolder(ViewGroup scroll) {
+        Object tag = scroll.getTag(R.id.screen_center_retry_count);
+        return tag instanceof ScrollHolder ? (ScrollHolder) tag : null;
+    }
+
+    private static void ensureScrollWatcher(ViewGroup scroll, ScrollHolder holder) {
+        ViewTreeObserver observer = scroll.getViewTreeObserver();
+        if (observer == null || !observer.isAlive()) return;
+        if (holder.watchedObserver == observer) return;
+        detachScrollWatcher(holder);
+        observer.addOnScrollChangedListener(holder.scrollChangedListener);
+        holder.watchedObserver = observer;
+    }
+
+    private static void detachScrollWatcher(ScrollHolder holder) {
+        ViewTreeObserver observer = holder.watchedObserver;
+        holder.watchedObserver = null;
+        if (observer == null || !observer.isAlive()) return;
+        try {
+            observer.removeOnScrollChangedListener(holder.scrollChangedListener);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static ScrollHolder installScrollHolder(ViewGroup scroll, boolean bottomOnly,
+                                                    boolean startsClipped) {
         //模式可能切换（普通↔只底部）：摘掉旧监听再按新模式挂，最后调用者生效，避免残留旧的顶部内缩。
         Object old = scroll.getTag(R.id.screen_center_retry_count);
-        if (old instanceof View.OnLayoutChangeListener) {
+        int preservedRoundEdge = -1;
+        if (old instanceof ScrollHolder) {
+            ScrollHolder previous = (ScrollHolder) old;
+            preservedRoundEdge = previous.roundEdgeSideMargin;
+            detachScrollHolder(previous);
+        } else if (old instanceof View.OnLayoutChangeListener) {
             scroll.removeOnLayoutChangeListener((View.OnLayoutChangeListener) old);
         }
-        View.OnLayoutChangeListener listener = (v, l, t, r, b, ol, ot, or, ob) ->
-                recomputeScrollView((ViewGroup) v, bottomOnly);
-        scroll.setTag(R.id.screen_center_retry_count, listener);
-        scroll.addOnLayoutChangeListener(listener);
-        recomputeScrollView(scroll, bottomOnly);
-        //同 RecyclerView：首帧内容填充完成后用真实高度重算，兜住异步填充导致的估算残留
-        scheduleFirstPreDraw(scroll, () -> recomputeScrollView(scroll, bottomOnly));
+        ScrollHolder holder = new ScrollHolder(scroll, bottomOnly);
+        holder.roundEdgeSideMargin = preservedRoundEdge;
+        scroll.setTag(R.id.screen_center_retry_count, holder);
+        scroll.addOnLayoutChangeListener(holder.layoutListener);
+        ensureScrollWatcher(scroll, holder);
+        return holder;
     }
 
-    private static void recomputeScrollView(ViewGroup scroll) {
-        recomputeScrollView(scroll, false);
+    private static void detachScrollHolder(ScrollHolder holder) {
+        holder.scroll.removeOnLayoutChangeListener(holder.layoutListener);
+        detachScrollWatcher(holder);
     }
 
-    private static void recomputeScrollView(ViewGroup scroll, boolean bottomOnly) {
+    private static void repairScrollIfNeeded(ViewGroup scroll, ScrollHolder holder) {
+        if (holder.repairPosted || !scroll.isAttachedToWindow()) return;
+        int[] applied = (int[]) scroll.getTag(R.id.screen_center_applied);
+        if (applied == null) return;
+        boolean broken = scroll.getPaddingLeft() != applied[0]
+                || scroll.getPaddingTop() != applied[1]
+                || scroll.getPaddingRight() != applied[2]
+                || scroll.getPaddingBottom() != applied[3]
+                || clipToPadding(scroll);
+        if (!broken) return;
+        holder.repairPosted = true;
+        scroll.post(() -> {
+            holder.repairPosted = false;
+            ScrollHolder current = currentScrollHolder(scroll);
+            if (current != null) recomputeScrollView(scroll, current);
+        });
+    }
+
+    private static void recomputeScrollView(ViewGroup scroll, ScrollHolder holder) {
         if (scroll.getWidth() <= 0 || scroll.getHeight() <= 0) return;
+        ensureScrollWatcher(scroll, holder);
 
         int[] original = originalPadding(scroll);
         int centerTop = 0;
@@ -611,9 +799,22 @@ public final class ScreenCenterScroll {
         if (shouldInset(scroll.getContext())) {
             //测32：与 RecyclerView 一致，ScrollView 也改用固定内缩，去掉半屏空白。
             int gapPx = gapPixels(scroll.getResources());
-            centerTop = bottomOnly ? bottomOnlyTopPadding() : fixedInsetPadding(gapPx);
-            centerBottom = bottomOnly ? bottomOnlyPadding(gapPx) : fixedInsetPadding(gapPx);
+            centerTop = holder.bottomOnly ? bottomOnlyTopPadding() : fixedInsetPadding(gapPx);
+            centerBottom = holder.bottomOnly ? bottomOnlyPadding(gapPx) : fixedInsetPadding(gapPx);
         }
-        applyPadding(scroll, original, centerTop, centerBottom);
+        if (holder.roundEdgeSideMargin >= 0 && ScreenProfile.isRoundUi(scroll.getContext())) {
+            ScreenProfile.Profile profile = ScreenProfile.current(scroll.getContext());
+            int[] location = new int[2];
+            scroll.getLocationInWindow(location);
+            int width = Math.max(0, scroll.getWidth() - original[0] - original[2]
+                    - 2 * holder.roundEdgeSideMargin);
+            int inset = RoundGeometry.verticalInsetForWidth(profile.widthPx, profile.heightPx, width);
+            int[] round = resolveRoundEdgePadding(original[1], original[3], centerTop, centerBottom,
+                    inset, holder.bottomOnly ? inset : location[1], scroll.getHeight());
+            centerTop = holder.bottomOnly ? centerTop : round[0];
+            centerBottom = round[1];
+        }
+        boolean centerTips = centerTop > 0 || centerBottom > 0;
+        applyPadding(scroll, original, centerTop, centerBottom, centerTips);
     }
 }
